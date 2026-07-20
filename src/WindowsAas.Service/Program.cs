@@ -13,11 +13,20 @@ using WindowsAas.Updater;
 using WindowsAas.Web;
 using WindowsAas.Web.Components;
 using WindowsAas.Web.Logging;
+using WindowsAas.Web.Settings;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // Run as a Windows Service when hosted by the SCM (no-op when run interactively).
 builder.Host.UseWindowsService(o => o.ServiceName = "WindowsAAS");
+
+// Admin-editable settings live in a writable overrides file layered over the
+// read-only appsettings.json in Program Files. Saved from the UI's Settings page;
+// reloadOnChange lets the Serilog level apply without a restart.
+var settingsOverridesPath = builder.Configuration["SettingsOverridesPath"] ?? Path.Combine(
+  Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+  "WindowsAAS", "settings.overrides.json");
+builder.Configuration.AddJsonFile(settingsOverridesPath, optional: true, reloadOnChange: true);
 
 // Admin UI must only be reachable from the local machine (REQUIREMENTS.md). The
 // bind addresses come from the "Urls" setting and default to localhost-only. The
@@ -38,9 +47,18 @@ builder.Host.UseSerilog((context, services, configuration) => configuration
     formatProvider: CultureInfo.InvariantCulture)
   .WriteTo.Sink(new LogStoreSink(logStore)));
 
-// Options bound from configuration (the encrypted store overlays secrets).
+// Options bound from configuration. The MQTT password is stored DPAPI-protected
+// in the overrides file and decrypted here before anything consumes it.
 builder.Services.Configure<AasOptions>(builder.Configuration.GetSection(AasOptions.SectionName));
-builder.Services.Configure<MqttOptions>(builder.Configuration.GetSection(MqttOptions.SectionName));
+builder.Services.AddOptions<MqttOptions>()
+  .Bind(builder.Configuration.GetSection(MqttOptions.SectionName))
+  .PostConfigure<ISecretProtector>((o, protector) =>
+  {
+    if (o.Password is { } password)
+    {
+      o.Password = ProtectedValue.Unprotect(protector, password);
+    }
+  });
 builder.Services.Configure<PluginHostOptions>(builder.Configuration.GetSection(PluginHostOptions.SectionName));
 builder.Services.Configure<RepositoryOptions>(builder.Configuration.GetSection(RepositoryOptions.SectionName));
 builder.Services.Configure<UpdaterOptions>(builder.Configuration.GetSection(UpdaterOptions.SectionName));
@@ -62,8 +80,18 @@ builder.Services.AddSingleton(sp =>
 });
 
 // Plugin host + the value reporter that bridges plugin output to MQTT/AAS.
+builder.Services.AddSingleton<PluginConfigStore>();
 builder.Services.AddSingleton<IPluginHost, PluginHost>();
 builder.Services.AddSingleton<IPluginValueReporter, ValueReporter>();
+
+// Backing store for the admin UI's Settings page (writes the overrides file).
+builder.Services.AddSingleton(sp => new ServiceSettingsStore(
+  settingsOverridesPath,
+  sp.GetRequiredService<ISecretProtector>(),
+  sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<AasOptions>>(),
+  sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<MqttOptions>>(),
+  sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<UpdaterOptions>>(),
+  sp.GetRequiredService<IConfiguration>()));
 
 // Online plugin repository: signature verifier built from trusted publisher keys.
 builder.Services.AddSingleton<IPackageVerifier>(sp =>
@@ -90,7 +118,10 @@ builder.Services.AddWindowsAasWebUi();
 
 var app = builder.Build();
 
-app.UseStaticFiles();
+// MapStaticAssets (not UseStaticFiles) is required on .NET 10 to serve the
+// Blazor framework script (_framework/blazor.web.js); without it the admin UI
+// renders but is never interactive (dotnet/aspnetcore#64381).
+app.MapStaticAssets();
 app.UseAntiforgery();
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 

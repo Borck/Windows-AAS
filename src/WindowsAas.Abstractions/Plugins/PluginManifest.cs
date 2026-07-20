@@ -35,4 +35,10 @@ public sealed record PluginManifest
 
   /// <summary>Minimum host (core service) version this plugin supports.</summary>
   public string? MinHostVersion { get; init; }
+
+  /// <summary>
+  /// Admin-configurable settings this plugin exposes; rendered as a form by the
+  /// admin UI and delivered via <see cref="IPluginContext.Configuration"/>.
+  /// </summary>
+  public IReadOnlyList<PluginSettingDescriptor> Settings { get; init; } = [];
 }

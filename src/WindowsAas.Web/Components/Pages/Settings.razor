@@ -1,0 +1,98 @@
+@page "/settings"
+@inject ServiceSettingsStore SettingsStore
+@inject ISnackbar Snackbar
+
+<PageTitle>Windows-AAS — Settings</PageTitle>
+
+<MudText Typo="Typo.h4" GutterBottom="true">Settings</MudText>
+
+<MudForm @ref="_form">
+  <MudPaper Class="pa-4 mb-4" Elevation="2">
+    <MudText Typo="Typo.h6" GutterBottom="true">AAS environment</MudText>
+    <MudTextField T="string" @bind-Value="_model.EnvironmentUrl" Label="Environment URL"
+                  HelperText="Base URL of the BaSyx aas-environment REST API" Required="true" />
+    <MudTextField T="string" @bind-Value="_model.AasRegistryUrl" Label="AAS registry URL" Required="true" />
+    <MudTextField T="string" @bind-Value="_model.SubmodelRegistryUrl" Label="Submodel registry URL" Required="true" />
+    <MudTextField T="string" @bind-Value="_model.HostShellId" Label="Host shell id" Required="true" />
+    <MudTextField T="string" @bind-Value="_model.HostShellIdShort" Label="Host shell idShort" Required="true" />
+  </MudPaper>
+
+  <MudPaper Class="pa-4 mb-4" Elevation="2">
+    <MudText Typo="Typo.h6" GutterBottom="true">MQTT broker</MudText>
+    <MudTextField T="string" @bind-Value="_model.MqttHost" Label="Host" Required="true" />
+    <MudNumericField T="int" @bind-Value="_model.MqttPort" Label="Port" Min="1" Max="65535" />
+    <MudSwitch T="bool" @bind-Value="_model.MqttUseTls" Label="Use TLS" Color="Color.Primary" />
+    <MudTextField T="string" @bind-Value="_model.MqttUsername" Label="Username"
+                  HelperText="Leave empty for anonymous access" />
+    <MudTextField T="string" @bind-Value="_model.MqttPassword" Label="Password"
+                  InputType="InputType.Password"
+                  Placeholder="@(_model.MqttPasswordIsSet ? "(unchanged)" : null)"
+                  HelperText="Stored encrypted; leave empty to keep the current password" />
+    <MudTextField T="string" @bind-Value="_model.MqttTopicPrefix" Label="Topic prefix" Required="true" />
+  </MudPaper>
+
+  <MudPaper Class="pa-4 mb-4" Elevation="2">
+    <MudText Typo="Typo.h6" GutterBottom="true">Updates</MudText>
+    <MudSelect T="UpdateChannel" @bind-Value="_model.UpdateChannel" Label="Channel">
+      <MudSelectItem T="UpdateChannel" Value="UpdateChannel.Manual">Manual</MudSelectItem>
+      <MudSelectItem T="UpdateChannel" Value="UpdateChannel.Automatic">Automatic</MudSelectItem>
+    </MudSelect>
+    <MudNumericField T="int" @bind-Value="_model.UpdateCheckIntervalHours" Label="Check interval (hours)" Min="1" />
+    <MudSwitch T="bool" @bind-Value="_model.PreferWinget" Label="Prefer winget when available" Color="Color.Primary" />
+  </MudPaper>
+
+  <MudPaper Class="pa-4 mb-4" Elevation="2">
+    <MudText Typo="Typo.h6" GutterBottom="true">Logging</MudText>
+    <MudSelect T="string" @bind-Value="_model.LogLevel" Label="Minimum log level">
+      @foreach (var level in ServiceSettingsModel.LogLevels)
+      {
+        <MudSelectItem T="string" Value="@level">@level</MudSelectItem>
+      }
+    </MudSelect>
+  </MudPaper>
+</MudForm>
+
+@if (_saved)
+{
+  <MudAlert Severity="Severity.Warning" Class="mb-4">
+    Settings saved. The log level applies immediately; AAS, MQTT and update changes
+    take effect after the Windows-AAS service restarts.
+  </MudAlert>
+}
+
+<MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveAsync">Save</MudButton>
+
+@code {
+  private MudForm _form = default!;
+  private ServiceSettingsModel _model = new();
+  private bool _saved;
+
+  protected override void OnInitialized() => _model = SettingsStore.Load();
+
+  private async Task SaveAsync()
+  {
+    await _form.Validate();
+    if (!_form.IsValid)
+    {
+      return;
+    }
+
+    try
+    {
+      await SettingsStore.SaveAsync(_model);
+      _saved = true;
+      if (!string.IsNullOrEmpty(_model.MqttPassword))
+      {
+        // Don't keep the plaintext in the form once it is stored encrypted.
+        _model.MqttPasswordIsSet = true;
+        _model.MqttPassword = string.Empty;
+      }
+
+      Snackbar.Add("Settings saved.", Severity.Success);
+    }
+    catch (Exception ex)
+    {
+      Snackbar.Add($"Failed to save settings: {ex.Message}", Severity.Error);
+    }
+  }
+}

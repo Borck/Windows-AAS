@@ -57,9 +57,36 @@ Guidelines:
   "version": "1.0.0",
   "entryAssembly": "Vendor.MyPlugin.dll",
   "entryType": "Vendor.MyPlugin.MyPlugin",
-  "minHostVersion": "0.1.0"
+  "minHostVersion": "0.1.0",
+  "settings": [
+    {
+      "key": "pollSeconds",
+      "label": "Poll interval (seconds)",
+      "description": "How often the device is polled.",
+      "type": "number",
+      "defaultValue": "10"
+    },
+    { "key": "apiToken", "label": "API token", "type": "secret", "required": true },
+    { "key": "mode", "label": "Mode", "type": "enum", "allowedValues": ["Basic", "Extended"] }
+  ]
 }
 ```
+
+### Declaring settings
+
+`settings` describes the admin-configurable values of the plugin; the admin UI
+renders a **Configure** form from it (no assembly load required) and delivers the
+saved values via `IPluginContext.Configuration`, keyed by `key`.
+
+- `type` is one of `string` (default), `number`, `boolean`, `enum` (constrained by
+  `allowedValues`) or `secret`.
+- `defaultValue` is supplied when the admin has not set a value; `required`
+  settings must be filled in before the configuration can be saved.
+- **Secrets** are stored DPAPI-encrypted in the plugin's `config.json` and are
+  decrypted only when handed to the plugin; the UI never displays a stored secret
+  (an empty input keeps the current value).
+- After a save the host **reloads** the plugin (dispose → initialize), so read your
+  configuration in `InitializeAsync`.
 
 ## 4. Package and publish
 

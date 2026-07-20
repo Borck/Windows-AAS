@@ -9,5 +9,11 @@ public readonly record struct TaskRunResult(int ExitCode, DateTimeOffset Started
 /// <summary>Executes automation tasks as host processes.</summary>
 public interface ITaskRunner
 {
-  Task<TaskRunResult> RunAsync(AutomationTask task, CancellationToken ct = default);
+  /// <param name="task">The task to execute.</param>
+  /// <param name="timeout">
+  /// Maximum run time before the task is killed; <see cref="Timeout.InfiniteTimeSpan"/>
+  /// (or any non-positive value) disables the limit.
+  /// </param>
+  /// <param name="ct">Cancels the run.</param>
+  Task<TaskRunResult> RunAsync(AutomationTask task, TimeSpan timeout, CancellationToken ct = default);
 }

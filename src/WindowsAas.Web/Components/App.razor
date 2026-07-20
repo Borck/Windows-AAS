@@ -7,11 +7,13 @@
   <base href="/" />
   <link rel="stylesheet" href="_content/MudBlazor/MudBlazor.min.css" />
   <title>Windows-AAS Admin</title>
-  <HeadOutlet />
+  <HeadOutlet @rendermode="InteractiveServer" />
 </head>
 
 <body>
-  <Routes />
+  @* Interactive server rendering for the whole UI; without an explicit render
+     mode Blazor statically renders the pages and no circuit ever starts. *@
+  <Routes @rendermode="InteractiveServer" />
   <script src="_framework/blazor.web.js"></script>
   <script src="_content/MudBlazor/MudBlazor.min.js"></script>
 </body>

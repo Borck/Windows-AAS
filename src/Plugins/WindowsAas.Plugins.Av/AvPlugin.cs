@@ -25,6 +25,7 @@ public sealed class AvPlugin : IPlugin
   private readonly ConcurrentDictionary<string, string> _audioIds = new(StringComparer.Ordinal);
 
   private IPluginContext? _context;
+  private bool _includeDisabledAudioDevices;
 
   public AvPlugin() : this(new WindowsMonitorController(), new WindowsAudioController())
   {
@@ -42,6 +43,9 @@ public sealed class AvPlugin : IPlugin
   public Task InitializeAsync(IPluginContext context, CancellationToken ct = default)
   {
     _context = context;
+    _includeDisabledAudioDevices =
+      context.Configuration.TryGetValue("includeDisabledAudioDevices", out var include) &&
+      bool.TryParse(include, out var flag) && flag;
     return Task.CompletedTask;
   }
 
@@ -56,7 +60,7 @@ public sealed class AvPlugin : IPlugin
 
     _audioIds.Clear();
     var audioIndex = 0;
-    foreach (var device in _audio.List())
+    foreach (var device in _audio.List().Where(d => _includeDisabledAudioDevices || d.Enabled))
     {
       audioIndex++;
       var submodelId = $"{AudioSubmodelPrefix}{audioIndex}";
@@ -174,7 +178,7 @@ public sealed class AvPlugin : IPlugin
   private SubmodelDefinition BuildInfoSubmodel()
   {
     var monitors = _monitors.List().Count;
-    var audio = _audio.List().Count;
+    var audio = _audio.List().Count(d => _includeDisabledAudioDevices || d.Enabled);
     return new SubmodelDefinition
     {
       Id = InfoSubmodelId,

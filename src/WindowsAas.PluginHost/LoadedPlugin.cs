@@ -17,6 +17,9 @@ public sealed record PluginInfo
   public required PluginState State { get; init; }
 
   public string? Error { get; init; }
+
+  /// <summary>Settings the plugin declares in its manifest (drives the config dialog).</summary>
+  public IReadOnlyList<PluginSettingDescriptor> Settings { get; init; } = [];
 }
 
 /// <summary>Internal record tracking a plugin across its lifecycle.</summary>
@@ -41,5 +44,6 @@ internal sealed class LoadedPlugin
     Version = Manifest.Version,
     State = State,
     Error = Error,
+    Settings = Manifest.Settings,
   };
 }
