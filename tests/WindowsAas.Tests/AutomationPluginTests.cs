@@ -62,6 +62,59 @@ public class AutomationPluginTests : IDisposable
     result.Success.ShouldBeFalse();
   }
 
+  [Fact]
+  public async Task Configured_max_run_seconds_and_working_directory_reach_the_runner()
+  {
+    WriteTasks("""[{ "id": "t1", "name": "T", "fileName": "x", "enabled": true }]""");
+    var runner = new FakeRunner(0);
+    var plugin = new AutomationPlugin(runner);
+    await plugin.InitializeAsync(new FakeContext(_dataDir)
+    {
+      Configuration = new Dictionary<string, string>
+      {
+        ["maxRunSeconds"] = "5",
+        ["defaultWorkingDirectory"] = "/opt/scripts",
+      },
+    });
+
+    await plugin.WriteAsync(
+      new PropertyWriteRequest($"{AutomationPlugin.TaskSubmodelPrefix}t1", "Run", "true"));
+
+    runner.LastTimeout.ShouldBe(TimeSpan.FromSeconds(5));
+    runner.LastTask!.WorkingDirectory.ShouldBe("/opt/scripts");
+  }
+
+  [Fact]
+  public async Task Default_max_run_time_applies_without_configuration()
+  {
+    WriteTasks("""[{ "id": "t1", "name": "T", "fileName": "x", "enabled": true }]""");
+    var runner = new FakeRunner(0);
+    var plugin = new AutomationPlugin(runner);
+    await plugin.InitializeAsync(new FakeContext(_dataDir));
+
+    await plugin.WriteAsync(
+      new PropertyWriteRequest($"{AutomationPlugin.TaskSubmodelPrefix}t1", "Run", "true"));
+
+    runner.LastTimeout.ShouldBe(TimeSpan.FromSeconds(300));
+  }
+
+  [Fact]
+  public async Task Process_runner_kills_a_task_that_exceeds_the_run_limit()
+  {
+    if (OperatingSystem.IsWindows())
+    {
+      return; // Relies on the POSIX `sleep` binary.
+    }
+
+    var task = new AutomationTask { Id = "t", Name = "Sleep", FileName = "sleep", Arguments = "10" };
+
+    var result = await new ProcessTaskRunner().RunAsync(task, TimeSpan.FromMilliseconds(500));
+
+    result.ExitCode.ShouldBe(-1);
+    result.Error.ShouldNotBeNull();
+    result.Error.ShouldContain("run limit");
+  }
+
   private void WriteTasks(string json) =>
     File.WriteAllText(Path.Combine(_dataDir, TaskStore.FileName), json);
 
@@ -71,9 +124,15 @@ public class AutomationPluginTests : IDisposable
   {
     public int RunCount { get; private set; }
 
-    public Task<TaskRunResult> RunAsync(AutomationTask task, CancellationToken ct = default)
+    public AutomationTask? LastTask { get; private set; }
+
+    public TimeSpan LastTimeout { get; private set; }
+
+    public Task<TaskRunResult> RunAsync(AutomationTask task, TimeSpan timeout, CancellationToken ct = default)
     {
       RunCount++;
+      LastTask = task;
+      LastTimeout = timeout;
       return Task.FromResult(new TaskRunResult(exitCode, DateTimeOffset.UtcNow, null));
     }
   }
@@ -84,7 +143,7 @@ public class AutomationPluginTests : IDisposable
 
     public ILogger Logger => NullLogger.Instance;
 
-    public IReadOnlyDictionary<string, string> Configuration { get; } = new Dictionary<string, string>();
+    public IReadOnlyDictionary<string, string> Configuration { get; init; } = new Dictionary<string, string>();
 
     public string DataDirectory => dataDir;
 

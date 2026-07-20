@@ -6,6 +6,12 @@
     <OutputType>Exe</OutputType>
     <!-- Windows Service marker so SCM hosts it correctly when published. -->
     <UseWindowsService>true</UseWindowsService>
+    <!--
+      All Razor components live in WindowsAas.Web, so the Web SDK does not detect
+      Blazor usage here and would skip the framework web assets
+      (_framework/blazor.web.js), leaving the admin UI non-interactive.
+    -->
+    <RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>
   </PropertyGroup>
 
   <ItemGroup>

@@ -6,5 +6,19 @@
   "author": "Windows-AAS",
   "entryAssembly": "WindowsAas.Plugins.Automation.dll",
   "entryType": "WindowsAas.Plugins.Automation.AutomationPlugin",
-  "minHostVersion": "0.1.0"
+  "minHostVersion": "0.1.0",
+  "settings": [
+    {
+      "key": "maxRunSeconds",
+      "label": "Max run time (seconds)",
+      "description": "A task run is killed after this many seconds.",
+      "type": "number",
+      "defaultValue": "300"
+    },
+    {
+      "key": "defaultWorkingDirectory",
+      "label": "Default working directory",
+      "description": "Used for tasks that do not set their own working directory."
+    }
+  ]
 }

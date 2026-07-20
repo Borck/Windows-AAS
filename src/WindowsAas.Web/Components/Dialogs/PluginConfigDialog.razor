@@ -1,0 +1,143 @@
+@using System.Globalization
+@inject PluginConfigStore ConfigStore
+@inject IPluginHost PluginHost
+@inject ISnackbar Snackbar
+
+<MudDialog>
+  <DialogContent>
+    <MudForm @ref="_form">
+      @foreach (var field in _fields)
+      {
+        var descriptor = field.Descriptor;
+        @if (descriptor.Type == PluginSettingType.Boolean)
+        {
+          <MudSwitch T="bool" @bind-Value="field.Flag" Label="@descriptor.Label"
+                     Color="Color.Primary" Class="my-2" />
+          @if (descriptor.Description is not null)
+          {
+            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-2">@descriptor.Description</MudText>
+          }
+        }
+        else if (descriptor.Type == PluginSettingType.Number)
+        {
+          <MudNumericField T="double?" @bind-Value="field.Number" Label="@descriptor.Label"
+                           HelperText="@descriptor.Description" Required="@descriptor.Required"
+                           RequiredError="@($"{descriptor.Label} is required.")" Class="my-2" />
+        }
+        else if (descriptor.Type == PluginSettingType.Enum)
+        {
+          <MudSelect T="string" @bind-Value="field.Text" Label="@descriptor.Label"
+                     HelperText="@descriptor.Description" Required="@descriptor.Required"
+                     RequiredError="@($"{descriptor.Label} is required.")" Class="my-2">
+            @foreach (var allowed in descriptor.AllowedValues)
+            {
+              <MudSelectItem T="string" Value="@allowed">@allowed</MudSelectItem>
+            }
+          </MudSelect>
+        }
+        else if (descriptor.Type == PluginSettingType.Secret)
+        {
+          <MudTextField T="string" @bind-Value="field.Text" Label="@descriptor.Label"
+                        InputType="InputType.Password"
+                        Placeholder="@(field.SecretIsSet ? "(unchanged)" : null)"
+                        HelperText="@descriptor.Description"
+                        Required="@(descriptor.Required && !field.SecretIsSet)"
+                        RequiredError="@($"{descriptor.Label} is required.")" Class="my-2" />
+        }
+        else
+        {
+          <MudTextField T="string" @bind-Value="field.Text" Label="@descriptor.Label"
+                        HelperText="@descriptor.Description" Required="@descriptor.Required"
+                        RequiredError="@($"{descriptor.Label} is required.")" Class="my-2" />
+        }
+      }
+    </MudForm>
+  </DialogContent>
+  <DialogActions>
+    <MudButton OnClick="Cancel">Cancel</MudButton>
+    <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveAsync">Save</MudButton>
+  </DialogActions>
+</MudDialog>
+
+@code {
+  [CascadingParameter]
+  private IMudDialogInstance MudDialog { get; set; } = default!;
+
+  [Parameter]
+  public PluginInfo Plugin { get; set; } = default!;
+
+  private MudForm _form = default!;
+  private List<Field> _fields = [];
+
+  protected override void OnInitialized()
+  {
+    var current = ConfigStore.LoadForEditing(Plugin.Id, Plugin.Settings);
+    _fields = Plugin.Settings.Select(descriptor =>
+    {
+      var value = current.GetValueOrDefault(descriptor.Key);
+      var field = new Field { Descriptor = descriptor, SecretIsSet = value.IsSet };
+      switch (descriptor.Type)
+      {
+        case PluginSettingType.Boolean:
+          field.Flag = bool.TryParse(value.Value, out var flag) && flag;
+          break;
+        case PluginSettingType.Number:
+          field.Number = double.TryParse(
+            value.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) ? number : null;
+          break;
+        default:
+          field.Text = value.Value;
+          break;
+      }
+
+      return field;
+    }).ToList();
+  }
+
+  private void Cancel() => MudDialog.Cancel();
+
+  private async Task SaveAsync()
+  {
+    await _form.Validate();
+    if (!_form.IsValid)
+    {
+      return;
+    }
+
+    var values = new Dictionary<string, string>(StringComparer.Ordinal);
+    foreach (var field in _fields)
+    {
+      values[field.Descriptor.Key] = field.Descriptor.Type switch
+      {
+        PluginSettingType.Boolean => field.Flag ? "true" : "false",
+        PluginSettingType.Number => field.Number?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
+        _ => field.Text,
+      };
+    }
+
+    try
+    {
+      await ConfigStore.SaveAsync(Plugin.Id, Plugin.Settings, values);
+      await PluginHost.ReloadAsync(Plugin.Id);
+      Snackbar.Add($"Saved configuration for {Plugin.Name}.", Severity.Success);
+      MudDialog.Close(DialogResult.Ok(true));
+    }
+    catch (Exception ex)
+    {
+      Snackbar.Add($"Failed to save configuration: {ex.Message}", Severity.Error);
+    }
+  }
+
+  private sealed class Field
+  {
+    public required PluginSettingDescriptor Descriptor { get; init; }
+
+    public bool SecretIsSet { get; init; }
+
+    public string Text { get; set; } = string.Empty;
+
+    public double? Number { get; set; }
+
+    public bool Flag { get; set; }
+  }
+}

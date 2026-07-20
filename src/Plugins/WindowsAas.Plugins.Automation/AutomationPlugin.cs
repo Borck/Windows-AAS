@@ -22,6 +22,8 @@ public sealed class AutomationPlugin : IPlugin
 
   private IPluginContext? _context;
   private IReadOnlyList<AutomationTask> _tasks = [];
+  private TimeSpan _maxRunTime = TimeSpan.FromSeconds(300);
+  private string? _defaultWorkingDirectory;
 
   public AutomationPlugin() : this(new ProcessTaskRunner())
   {
@@ -35,6 +37,17 @@ public sealed class AutomationPlugin : IPlugin
   public Task InitializeAsync(IPluginContext context, CancellationToken ct = default)
   {
     _context = context;
+
+    // Admin-set plugin configuration (declared in plugin.json).
+    if (context.Configuration.TryGetValue("maxRunSeconds", out var maxRun) &&
+        double.TryParse(maxRun, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds))
+    {
+      _maxRunTime = seconds > 0 ? TimeSpan.FromSeconds(seconds) : Timeout.InfiniteTimeSpan;
+    }
+
+    _defaultWorkingDirectory =
+      context.Configuration.GetValueOrDefault("defaultWorkingDirectory") is { Length: > 0 } dir ? dir : null;
+
     _tasks = TaskStore.Load(context.DataDirectory);
 
     foreach (var task in _tasks.Where(t => t is { Enabled: true, TriggerIntervalSeconds: > 0 }))
@@ -111,7 +124,12 @@ public sealed class AutomationPlugin : IPlugin
     state.Running = true;
     _context?.Logger.LogInformation("Running automation task {TaskId} ({Name}).", task.Id, task.Name);
 
-    var result = await _runner.RunAsync(task, ct);
+    if (task.WorkingDirectory is null && _defaultWorkingDirectory is not null)
+    {
+      task = task with { WorkingDirectory = _defaultWorkingDirectory };
+    }
+
+    var result = await _runner.RunAsync(task, _maxRunTime, ct);
 
     state.Running = false;
     state.LastResult = result;

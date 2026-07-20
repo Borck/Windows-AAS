@@ -28,6 +28,12 @@ public interface IPluginHost
   /// <summary>Unloads a plugin (state → Disabled), unloading its load context.</summary>
   Task DisableAsync(string pluginId, CancellationToken ct = default);
 
+  /// <summary>
+  /// Restarts an enabled plugin so it picks up changed configuration; no-op when
+  /// the plugin is not currently enabled.
+  /// </summary>
+  Task ReloadAsync(string pluginId, CancellationToken ct = default);
+
   /// <summary>Returns the submodels contributed by all currently enabled plugins.</summary>
   Task<IReadOnlyList<SubmodelDefinition>> GetSubmodelsAsync(CancellationToken ct = default);
 

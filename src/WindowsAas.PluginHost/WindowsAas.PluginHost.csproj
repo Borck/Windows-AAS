@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\WindowsAas.Abstractions\WindowsAas.Abstractions.csproj" />
+    <ProjectReference Include="..\WindowsAas.Security\WindowsAas.Security.csproj" />
   </ItemGroup>
 
 </Project>

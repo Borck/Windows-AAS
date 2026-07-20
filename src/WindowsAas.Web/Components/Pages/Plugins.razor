@@ -1,5 +1,6 @@
 @page "/plugins"
 @inject IPluginHost PluginHost
+@inject IDialogService DialogService
 @inject ISnackbar Snackbar
 
 <PageTitle>Windows-AAS — Plugins</PageTitle>
@@ -32,6 +33,12 @@
         <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
                    OnClick="@(() => EnableAsync(context.Id))">Enable</MudButton>
       }
+      @if (context.Settings.Count > 0)
+      {
+        <MudIconButton Icon="@Icons.Material.Filled.Settings" Size="Size.Small"
+                       aria-label="@($"Configure {context.Name}")" Class="ml-2"
+                       OnClick="@(() => ConfigureAsync(context))" />
+      }
     </MudTd>
   </RowTemplate>
 </MudTable>
@@ -55,6 +62,14 @@
       Snackbar.Add($"Failed to enable {id}: {ex.Message}", Severity.Error);
     }
 
+    Refresh();
+  }
+
+  private async Task ConfigureAsync(PluginInfo plugin)
+  {
+    var parameters = new DialogParameters<PluginConfigDialog> { { d => d.Plugin, plugin } };
+    var dialog = await DialogService.ShowAsync<PluginConfigDialog>($"Configure {plugin.Name}", parameters);
+    await dialog.Result;
     Refresh();
   }
 

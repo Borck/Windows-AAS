@@ -65,8 +65,12 @@ the admin endpoint to the loopback interface.
 
 ## 3. Configure
 
-Settings live in `appsettings.json` next to the service binary; secrets are stored
-encrypted via DPAPI (LocalMachine). Key sections:
+The admin UI's **Settings** page edits the AAS endpoints, MQTT connection, update
+channel and log level. Edits are written to
+`%ProgramData%\WindowsAAS\settings.overrides.json` (the MQTT password DPAPI-
+encrypted), layered over the read-only `appsettings.json` next to the service
+binary; the log level applies immediately, everything else after a service
+restart. Defaults in `appsettings.json`:
 
 ```jsonc
 {

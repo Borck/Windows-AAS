@@ -16,6 +16,7 @@ namespace WindowsAas.PluginHost;
 /// </summary>
 public sealed class PluginHost(
   IOptions<PluginHostOptions> options,
+  PluginConfigStore configStore,
   IPluginValueReporter reporter,
   ILoggerFactory loggerFactory,
   ILogger<PluginHost> logger) : IPluginHost
@@ -23,7 +24,10 @@ public sealed class PluginHost(
   private const string ManifestFileName = "plugin.json";
   private const string DisabledMarker = ".disabled";
 
-  private static readonly JsonSerializerOptions ManifestJson = new(JsonSerializerDefaults.Web);
+  private static readonly JsonSerializerOptions ManifestJson = new(JsonSerializerDefaults.Web)
+  {
+    Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() },
+  };
 
   private readonly PluginHostOptions _options = options.Value;
   private readonly ConcurrentDictionary<string, LoadedPlugin> _plugins = new(StringComparer.OrdinalIgnoreCase);
@@ -104,7 +108,8 @@ public sealed class PluginHost(
       Directory.CreateDirectory(dataDir);
 
       var pluginLogger = loggerFactory.CreateLogger($"Plugin.{loaded.Manifest.Id}");
-      var pluginContext = new PluginContext(pluginLogger, ReadConfiguration(loaded), dataDir, reporter);
+      var configuration = configStore.LoadDecrypted(loaded.Manifest.Id, loaded.Manifest.Settings);
+      var pluginContext = new PluginContext(pluginLogger, configuration, dataDir, reporter);
       await instance.InitializeAsync(pluginContext, ct);
 
       loaded.Instance = instance;
@@ -150,6 +155,17 @@ public sealed class PluginHost(
     logger.LogInformation("Disabled plugin {PluginId}.", pluginId);
   }
 
+  public async Task ReloadAsync(string pluginId, CancellationToken ct = default)
+  {
+    if (!_plugins.TryGetValue(pluginId, out var loaded) || loaded.State != PluginState.Enabled)
+    {
+      return; // Not running; the next enable picks up the new configuration.
+    }
+
+    await DisableAsync(pluginId, ct);
+    await EnableAsync(pluginId, ct);
+  }
+
   public async Task<IReadOnlyList<SubmodelDefinition>> GetSubmodelsAsync(CancellationToken ct = default)
   {
     var result = new List<SubmodelDefinition>();
@@ -178,21 +194,6 @@ public sealed class PluginHost(
     await using var stream = File.OpenRead(path);
     var manifest = await JsonSerializer.DeserializeAsync<PluginManifest>(stream, ManifestJson, ct);
     return manifest ?? throw new InvalidOperationException($"Empty or invalid manifest: {path}");
-  }
-
-  private Dictionary<string, string> ReadConfiguration(LoadedPlugin plugin)
-  {
-    // Per-plugin configuration is stored as config.json in the plugin's data dir;
-    // values are written by the admin UI (secrets are protected by the host).
-    var configPath = Path.Combine(_options.DataDirectory, plugin.Manifest.Id, "config.json");
-    if (!File.Exists(configPath))
-    {
-      return new Dictionary<string, string>();
-    }
-
-    var json = File.ReadAllText(configPath);
-    return JsonSerializer.Deserialize<Dictionary<string, string>>(json, ManifestJson)
-      ?? new Dictionary<string, string>();
   }
 
   [MethodImpl(MethodImplOptions.NoInlining)]
