@@ -25,9 +25,10 @@ dotnet publish (Join-Path $root "src\WindowsAas.Service\WindowsAas.Service.cspro
 
 Write-Host "Building MSI ..."
 dotnet build (Join-Path $PSScriptRoot "WindowsAas.Installer.wixproj") `
-  -c $Configuration "/p:PublishDir=$publishDir"
+  -c $Configuration "/p:PublishDir=$publishDir" "/p:Version=$Version"
+if ($LASTEXITCODE -ne 0) { throw "MSI build failed (exit code $LASTEXITCODE)." }
 
-$msi = Get-ChildItem -Path $PSScriptRoot -Recurse -Filter "WindowsAAS.msi" | Select-Object -First 1
+$msi = Get-ChildItem -Path (Join-Path $PSScriptRoot "bin") -Recurse -Filter "WindowsAAS.msi" | Select-Object -First 1
 Write-Host "MSI: $($msi.FullName)"
 
 if ($CertThumbprint) {

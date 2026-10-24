@@ -30,6 +30,7 @@ manages plugins, logs and updates.
 | --- | --- |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Components, topology, integration model |
 | [docs/INSTALL.md](docs/INSTALL.md) | Docker stack, MSI/winget install, configuration |
+| [docs/PACKAGE-INSTALL.md](docs/PACKAGE-INSTALL.md) | Build the install bundle (service + all plugins) and install it, step by step |
 | [docs/STRIDE.md](docs/STRIDE.md) | Threat model and mitigations |
 | [docs/PLUGIN-AUTHORING.md](docs/PLUGIN-AUTHORING.md) | Build and publish a plugin |
 | [REQUIREMENTS.md](REQUIREMENTS.md) | Original requirements (ground truth) |

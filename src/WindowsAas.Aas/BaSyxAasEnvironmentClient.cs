@@ -53,7 +53,17 @@ public sealed class BaSyxAasEnvironmentClient(
       Content = JsonContent(json),
     };
     using var response = await httpClient.SendAsync(request, ct);
-    response.EnsureSuccessStatusCode();
+    if (response.StatusCode is HttpStatusCode.NotFound)
+    {
+      // PUT only replaces an existing submodel; BaSyx answers 404 on first registration.
+      using var created = await PostJsonAsync($"{_options.EnvironmentUrl}/submodels", json, ct);
+      created.EnsureSuccessStatusCode();
+    }
+    else
+    {
+      response.EnsureSuccessStatusCode();
+    }
+
     logger.LogInformation("Registered submodel {SubmodelId}.", submodel.Id);
   }
 

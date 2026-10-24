@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using MudBlazor.Services;
 using WindowsAas.Web.Logging;
 
@@ -15,7 +16,9 @@ public static class WebServiceCollectionExtensions
   {
     services.AddMudServices();
     services.AddRazorComponents().AddInteractiveServerComponents();
-    services.AddSingleton<LogStore>();
+    // TryAdd: the host registers its own instance first (the one its log sink fills);
+    // a second registration here would shadow it and leave the log viewer empty.
+    services.TryAddSingleton<LogStore>();
     return services;
   }
 }

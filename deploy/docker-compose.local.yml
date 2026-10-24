@@ -1,0 +1,29 @@
+# Local single-machine override for docker-compose.yml.
+#
+# Publishes every port on the loopback interface only (the Mosquitto dev listener
+# allows anonymous clients and must not be reachable from the network) and lets
+# the MQTT host port be remapped when 1883 is already taken:
+#
+#   WAAS_MQTT_PORT=11883 docker compose -f docker-compose.yml -f docker-compose.local.yml up -d
+#
+# Requires Docker Compose >= 2.24 (!override).
+services:
+  aas-environment:
+    ports: !override
+      - "127.0.0.1:8081:8081"
+
+  aas-registry:
+    ports: !override
+      - "127.0.0.1:8082:8080"
+
+  submodel-registry:
+    ports: !override
+      - "127.0.0.1:8083:8080"
+
+  mqtt:
+    ports: !override
+      - "127.0.0.1:${WAAS_MQTT_PORT:-1883}:1883"
+
+  repository-server:
+    ports: !override
+      - "127.0.0.1:8084:8080"
