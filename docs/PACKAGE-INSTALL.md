@@ -90,6 +90,19 @@ devices and the bridge then registers each submodel. The script waits up to two
 minutes for the "Bridge started" line and exits non-zero if it does not appear or
 reports "Bridge failed".
 
+**Using a BaSyx environment on another server** (the intended production setup):
+skip step 2 (no local Docker needed) and point the service at that environment:
+
+```powershell
+.\install.ps1 -AdminPort 5180 -AasEnvironmentUrl http://192.168.2.3:8281 -NoMqtt
+```
+
+The service talks **only to the environment**: it writes the host AAS, the
+submodels and their values there and reads changes made in the AAS back from there
+(polling, no MQTT broker needed). The environment registers everything in the
+registries itself. This is how the reference machine is installed (§9). How to set
+that server up: [§12](#12-setting-up-the-basyx-environment-basyx-starter-kit).
+
 To install on a *different* machine, copy `dist\WindowsAAS-<version>.zip`, extract
 it, and run steps 2–3 there (Docker + admin rights needed; no .NET, no source).
 
@@ -111,6 +124,8 @@ it, and run steps 2–3 there (Docker + admin rights needed; no .NET, no source)
 | Parameter | Default | Meaning |
 | --- | --- | --- |
 | `-AdminPort` | 5080 | Admin UI port, bound to `127.0.0.1` only |
+| `-AasEnvironmentUrl` | `http://localhost:8081` | BaSyx `aas-environment` the service reads/writes (the only BaSyx endpoint it uses) |
+| `-NoMqtt` | MQTT on | Use no broker at all; changes made in the AAS are read back from the environment every 5 s |
 | `-MqttHost` | `localhost` | Broker host |
 | `-MqttPort` | 8883 | Broker port |
 | `-MqttPlain` | TLS on | Disable TLS — only for the local dev broker |
@@ -127,10 +142,14 @@ Order of operations (the order matters):
    marker), so the very first service start already loads them.
 4. Merges `-AdminPort` / `-Mqtt*` into `settings.overrides.json`.
 5. Installs the MSI silently (`msiexec /i ... /qn`, log: `%TEMP%\WindowsAAS-msi.log`).
-6. Sets the service environment variable `Urls=http://127.0.0.1:<AdminPort>`
+6. Sets crash recovery on the service (`sc failure`: restart after 5 s, 5 s, 30 s;
+   counter reset after 24 h). The MSI installs it Automatic / LocalSystem but with
+   no recovery actions, and a reinstall resets them, so this runs every time.
+7. Sets the service environment variable `Urls=http://127.0.0.1:<AdminPort>`
    (registry, `HKLM\SYSTEM\CurrentControlSet\Services\WindowsAAS\Environment`) and
    restarts the service.
-7. Verifies service state, UI reachability and the service log.
+8. Verifies service state, UI reachability and that the bridge reports
+   "Bridge started" in the service log.
 
 The script is **idempotent**: re-run it with the same arguments to upgrade or to
 repair. A rebuilt MSI of the same version replaces the installed one in place
@@ -168,24 +187,41 @@ Get-NetTCPConnection -State Listen -LocalPort 5080,1883,8081,8082,8083 -ErrorAct
 the Mosquitto dev listener accepts anonymous clients, and the stock
 `docker-compose.yml` would expose it on all interfaces.
 
-## 6. Start-up order and what breaks it
+## 6. Behaviour at boot and when the backend is away
 
-The bridge does, in this order: connect MQTT → load plugins → create the host shell
-→ register submodels. There is **no retry**: if the broker or the AAS environment is
-not reachable when the service starts, the log says `Bridge failed to start`, the
-Plugins page stays empty (or the AAS stays without submodels), and nothing recovers
-until the service is restarted.
+The service is installed **Automatic / LocalSystem**, so it starts with Windows,
+before anyone signs in, and is restarted by the Service Control Manager if the
+process dies (§4, step 6).
 
-Consequences:
+The bridge then does, in this order: connect MQTT → load plugins → create the host
+shell → write the submodels. At boot the broker and the AAS environment are often
+not reachable yet (Docker Desktop, or the server, comes up later). So:
 
-- Always bring the Docker stack up **before** installing or restarting the service.
-- After a reboot the service starts at boot, but Docker Desktop usually only starts
-  at user sign-in. Either enable *Start Docker Desktop when you sign in* **and**
-  restart the service afterwards (`Restart-Service WindowsAAS`), or run the stack
-  on a host where Docker is a boot-time service.
-- The BaSyx environment uses an **in-memory** backend (`basyx.backend=InMemory`).
-  If its container is recreated, restart the service so it re-registers the
-  submodels.
+- **Start-up is retried** with back-off (5 s, 10 s, … max 60 s) until it succeeds;
+  each failed attempt logs `Bridge failed to start; retrying in …`. Plugins are
+  loaded as soon as MQTT is reachable.
+- **A supervision loop** (every 30 s) reconnects MQTT after a dropped connection
+  and, if the environment no longer knows the host shell (e.g. an in-memory
+  environment was restarted), writes the shell and submodels again.
+
+Proven on this machine: 2026-10-24 reboot (before this change: `Bridge failed to
+start`, never recovered) and a reproduction with the real service — broker stopped,
+service restarted, broker started 20 s later → connected, plugins loaded, "Bridge
+started" 55 s after the restart, submodels and timestamps rewritten.
+
+What still needs care:
+
+- The **environment must keep its data** (persistent backend) if you do not want
+  submodel values to start from the plugin's initial values after a server restart.
+  The local dev stack uses `basyx.backend=InMemory`. The supervision loop only
+  checks that the host shell exists; it does not compare submodel contents.
+- If the environment is wiped but its registries are not, creating the shell
+  fails with HTTP 500 (the registry answers 409 "already exists" to the
+  environment's own registration). Remove the stale descriptors on the server
+  (or reset registries and environment together).
+- Docker Desktop on this machine starts at user sign-in, not at boot. With the
+  local stack the AAS side therefore only comes up after the first sign-in; the
+  service waits and connects then. A server-side stack avoids this.
 
 ## 7. Operating it
 
@@ -199,7 +235,8 @@ Consequences:
 | Disable a plugin | Plugins page → Disable (creates `.disabled` in its folder) |
 | Update a plugin | rebuild the bundle, re-run `install.ps1` (or `-Plugin <id>`) |
 | Add a plugin | add a project under `src/Plugins/` with a `plugin.json`, rebuild, re-run `install.ps1` |
-| See what the AAS holds | `Invoke-RestMethod http://127.0.0.1:8081/submodels` (BaSyx REST) |
+| See what the AAS holds | `Invoke-RestMethod http://<environment>/submodels` (BaSyx REST) |
+| Check freshness | every submodel has a `LastUpdate` property (`xs:dateTime`, UTC, e.g. `2026-10-24T10:56:21Z`). The service writes it when it registers the submodel and again whenever it writes a value into it; a plugin must not define an element with that name. |
 | Upgrade | bump `<Version>` in `Directory.Build.props`, `build-package.ps1 -Version x.y.z`, re-run `install.ps1` |
 
 Data locations: plugins `%ProgramData%\WindowsAAS\plugins`, per-plugin data/config
@@ -225,7 +262,20 @@ Expected submodels from the two bundled plugins: `urn:windows-aas:automation:inf
   so `urn:windows-aas:av:info` reports `MonitorCount = 0` while audio devices work.
   Observed on the reference machine (3 displays in the user session, 0 seen by the
   service). Monitor control would need a helper process in the user session.
-- **AAS-side data is volatile** (in-memory BaSyx backend) — see §6.
+- **The local dev stack is volatile** (in-memory BaSyx backend) — see §6. Use a
+  persistent backend on the server (§12).
+- **The registry URLs in Settings are informational.** The service does not call the
+  registries; the environment registers shells and submodels itself (registry
+  integration must be enabled there, §12).
+- **Two ways for AAS → Windows changes.** With MQTT on, they arrive on
+  `{prefix}/{submodel}/{path}/set` and the broker must be reachable from the Windows
+  host and the environment. With MQTT off (`-NoMqtt`, Settings → *Use MQTT*), the
+  service polls the writable elements of every submodel in the environment
+  (`Aas:PollIntervalSeconds`, default 5; not editable in the UI). A changed value is
+  applied once it has been seen on two consecutive polls, so expect **10–25 s** from
+  editing in the AAS until Windows has it (measured: 22 s for an audio level). If
+  the plugin rejects the value, the AAS is set back to what Windows really has;
+  if the plugin snaps to a nearby value, that actual value is written back.
 - **Dev-grade MQTT.** The local stack uses a plain, anonymous broker on loopback.
   For anything beyond a single machine enable TLS and credentials (INSTALL.md).
 - **Admin UI is plain HTTP on loopback.** [INSTALL.md](INSTALL.md) mentions an
@@ -251,6 +301,33 @@ Docker Desktop 29.9.1.
   `waas-aas-registry`, `waas-submodel-registry`, `waas-mqtt`.
 - Result: service `WindowsAAS` Automatic/LocalSystem, both plugins *Enabled*, 7
   submodels in the AAS, bridge up ≈ 55 s after the restart.
+- Switched on 2026-10-24 to the BaSyx environment on the server **192.168.2.3**:
+  `-AdminPort 5180 -AasEnvironmentUrl http://192.168.2.3:8281 -NoMqtt`. Verified there:
+  shell `urn:windows-aas:host` with 7 submodel references, 7 submodels (each with
+  `LastUpdate`), registered in the AAS and submodel registry by the environment;
+  the existing demo AAS `Werkzeugmaschine` untouched. Round trip checked by changing a
+  microphone level (`urn:windows-aas:av:audio:4`/`Volume`) in the server AAS —
+  Windows applied it ("Applied … from the AAS" in the log) — and restoring it.
+- The local dev stack (`infra/`, §3 step 2) is only a development fallback; the
+  containers started during the first install were removed again
+  (`docker compose -p windows-aas down -v`).
+
+**Reference server stack** (Docker project `automation-basyx-aas`, Java images
+`2.0.0-SNAPSHOT`, as listed in Portainer; the server's hostname/IP is not part of
+that listing and must be added here once Windows-AAS is switched over):
+
+| Service | Image | Published port |
+| --- | --- | --- |
+| AAS environment (`…-aas-env-1`) | `eclipsebasyx/aas-environment` | **8281** → 8081 |
+| AAS registry | `eclipsebasyx/aas-registry-log-mongodb` | 8282 → 8080 |
+| Submodel registry | `eclipsebasyx/submodel-registry-log-mongodb` | 8283 → 8080 |
+| AAS discovery | `eclipsebasyx/aas-discovery` | 8284 → 8081 |
+| Web UI | `eclipsebasyx/aas-gui` | 3200 → 3000 |
+| Dashboard API | `aaronzi/basyx-dashboard-api` | 8285 → 8085 |
+| MongoDB, Mosquitto, InfluxDB, Telegraf | `mongodb-without-avx`, `eclipse-mosquitto:2.0.15`, `influxdb:2`, `telegraf` | none (internal) |
+
+Windows-AAS needs only the environment (`http://<server>:8281`). Its Mosquitto is
+internal and not needed (`-NoMqtt`, §12.3).
 
 ## 10. Troubleshooting
 
@@ -260,8 +337,9 @@ Docker Desktop 29.9.1.
 | `Checksum mismatch` | Bundle was modified/corrupted; rebuild or re-extract |
 | `msiexec failed with exit code 1603` | Read `%TEMP%\WindowsAAS-msi.log`; the MSI starts the service and can fail if it does not come up (e.g. the admin port is in use). Check §5 and pass another `-AdminPort` |
 | Service stops right after start | Port clash on the admin port; see the service log (§7) |
-| Admin UI up but Plugins page empty / log says `Bridge failed to start` | Broker or BaSyx not reachable at start. Start the Docker stack, check `-MqttPort`, `Restart-Service WindowsAAS` |
-| Plugins enabled but AAS has no submodels | Bridge still starting (wait ~1 min) or failed — see log. (A 404 on `PUT /submodels/...` was a bug fixed in this change set; see §11) |
+| Log shows `Bridge failed to start; retrying in …` | Broker or environment not reachable (yet). It retries by itself; if it never stops, check `-MqttHost/-MqttPort`, `-AasEnvironmentUrl`, firewall |
+| Plugins enabled but AAS has no submodels | Bridge still starting (wait ~1 min) or retrying — see log |
+| Creating the shell fails with HTTP 500 | Stale registry descriptor, see §6 |
 | Logs page empty | Was a bug fixed in this change set (§11); the log file is always the ground truth |
 | `docker compose` error on `!override` | Update Docker Desktop (Compose ≥ 2.24) |
 | MQTT container fails to bind | Host port taken; set `WAAS_MQTT_PORT` and use the same value for `-MqttPort` |
@@ -270,7 +348,7 @@ Docker Desktop 29.9.1.
 ## 11. Repository fixes made while packaging
 
 Building and installing for real exposed defects that blocked a working install.
-All are small and covered by tests (46 passing):
+All are small and covered by tests (66 passing):
 
 | Fix | Why |
 | --- | --- |
@@ -279,5 +357,84 @@ All are small and covered by tests (46 passing):
 | `build-msi.ps1`: pass `Version`, fail on error, take the MSI from `bin\` | Version was hard-coded; errors were ignored |
 | `BaSyxAasEnvironmentClient.PutSubmodelAsync`: `POST` when `PUT` returns 404 | BaSyx only replaces existing submodels with PUT; first registration threw and aborted the bridge |
 | `AddWindowsAasWebUi`: `TryAddSingleton<LogStore>` | A second `LogStore` shadowed the one the log sink fills, so the Logs page was always empty |
+| `BridgeOrchestrator`: retry start-up with back-off, then supervise (MQTT reconnect + re-write when the shell is gone) | After a reboot the broker/environment are not up yet; the bridge failed once and never recovered |
+| `BaSyxAasEnvironmentClient`: check the shell before creating it, reference each submodel from the shell, `LastUpdate` timestamp on registration and on every value write | Shell had no submodel references; no freshness information in the AAS |
+| `Mqtt:Enabled` + `DisabledMqttBus` + Settings switch; `BridgeOrchestrator` polls writable elements (`GetPropertyValuesAsync`, `ElementValueCache`) when MQTT is off | The server's broker is not reachable; with the old code the bridge could not even start without MQTT |
 | `.gitignore`: `dist/` | Bundle output |
 | New: `deploy/package/*`, `deploy/docker-compose.local.yml` | The bundle, install/uninstall, loopback-only compose override |
+
+## 12. Setting up the BaSyx environment (BaSyx Starter Kit)
+
+Windows-AAS needs one thing from BaSyx: a reachable **AAS environment** (AAS v3 REST
+API) that has **registry and discovery integration switched on**, so that it
+registers the host AAS and the submodels in the registries on its own. The
+[BaSyx Starter Kit](https://basyx.org/get-started/introduction) generates such a
+setup from a web wizard.
+
+### 12.1 Generate and start it (on the server)
+
+Prerequisite: Docker with Compose on the server ([install guide](https://docs.docker.com/get-docker/)).
+
+1. Open <https://basyx.org/get-started/introduction> and press **Let's start**. The
+   wizard walks through these pages; the values that matter for Windows-AAS:
+
+   | Wizard page | Set this |
+   | --- | --- |
+   | **Application** | *Host or IP* = the address under which the **Windows host and your browser** reach the server (not `localhost`). *Registry Integration* and *Discovery Integration*: **on** — this is what makes the environment register the AAS for you. |
+   | **BaSyx Runtime** | Verification `permissive` is enough to start. **CORS:** the preset only fits the local example; restrict it to your UI's origin before exposing the server. |
+   | **Persistence** | Use the database container and **set a real password**; keep its volume, otherwise AAS data is lost with the container. |
+   | **AAS User Interface** | Optional web viewer/editor; enable editing only if you need it. |
+   | **Container Config** | Pick ports and container names that are **unique on that server**. Note the **AAS Environment** port — it is the one Windows-AAS needs. |
+   | **Additional Services** | Only if you want extras (e.g. a dashboard). A broker is needed for the control path, see 12.3. |
+
+2. **Download BaSyx Setup**, unzip it on the server, and start it:
+
+   ```bash
+   docker compose up -d
+   docker compose ps          # wait until all services are running/healthy
+   ```
+
+### 12.2 Check it, then connect Windows-AAS
+
+From the Windows host (replace host and port with the wizard's values):
+
+```powershell
+Invoke-RestMethod http://<server>:<env-port>/shells            # empty list, HTTP 200
+Invoke-RestMethod http://<server>:<registry-port>/shell-descriptors   # also answers
+```
+
+Connect the service either at install time or later on the **Settings** page
+(*AAS environment URL*, applied after a service restart):
+
+```powershell
+.\install.ps1 -AasEnvironmentUrl http://<server>:<env-port> -MqttHost <broker-host> -MqttPort 1883 -MqttPlain
+```
+
+Then verify, all from the Windows host:
+
+```powershell
+(Invoke-RestMethod http://<server>:<env-port>/submodels).result.id                 # the plugin submodels
+(Invoke-RestMethod http://<server>:<env-port>/shells).result.id                    # urn:windows-aas:host
+(Invoke-RestMethod http://<server>:<registry-port>/shell-descriptors).result.id    # registered by the environment
+```
+
+### 12.3 Things to know
+
+- **Which BaSyx variant.** The Starter Kit's current wizard describes a *BaSyx Go*
+  setup with PostgreSQL. This repository's `docker-compose.yml` and the reference
+  server in §9 use the *BaSyx Java* images (`eclipsebasyx/aas-environment`,
+  `…-registry-log-mongodb`, MongoDB). Windows-AAS only uses standard AAS v3 REST
+  calls (`/shells`, `/shells/{id}/submodel-refs`, `/submodels`,
+  `/submodels/{id}/submodel-elements/{path}/$value`), but it has **only been tested
+  against the Java environment** (`2.0.0-milestone-05`). With a Go setup, run the
+  checks in 12.2 and watch the first start in the service log.
+- **MQTT is optional.** Values flow Windows → AAS over REST either way. Changes made
+  in the AAS reach Windows by polling the environment (`-NoMqtt`, no broker needed —
+  what the reference server uses, since its Mosquitto is internal only) or, with MQTT
+  on, instantly over a broker that both the Windows host and the environment can
+  reach. For the latter publish the broker port, and enable credentials/TLS before
+  leaving the plain dev listener on (INSTALL.md).
+- **Security.** The generated environment has no authentication by default. Keep it
+  on a trusted network, or put it behind a reverse proxy with authentication.
+- **Details the wizard does not state** (image tags, default ports, file names) are
+  in the downloaded zip — read its `docker-compose.yml` before you change anything.

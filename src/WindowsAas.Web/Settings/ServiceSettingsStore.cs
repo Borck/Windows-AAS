@@ -32,6 +32,8 @@ public sealed class ServiceSettingsModel
   public string HostShellIdShort { get; set; } = string.Empty;
 
   // MQTT broker.
+  public bool MqttEnabled { get; set; } = true;
+
   public string MqttHost { get; set; } = string.Empty;
 
   public int MqttPort { get; set; } = 8883;
@@ -85,6 +87,7 @@ public sealed class ServiceSettingsStore(
       SubmodelRegistryUrl = aas.SubmodelRegistryUrl,
       HostShellId = aas.HostShellId,
       HostShellIdShort = aas.HostShellIdShort,
+      MqttEnabled = mqtt.Enabled,
       MqttHost = mqtt.Host,
       MqttPort = mqtt.Port,
       MqttUseTls = mqtt.UseTls,
@@ -115,6 +118,7 @@ public sealed class ServiceSettingsStore(
       },
       ["Mqtt"] = new JsonObject
       {
+        ["Enabled"] = model.MqttEnabled,
         ["Host"] = model.MqttHost,
         ["Port"] = model.MqttPort,
         ["UseTls"] = model.MqttUseTls,

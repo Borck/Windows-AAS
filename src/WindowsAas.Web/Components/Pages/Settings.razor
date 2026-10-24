@@ -11,14 +11,20 @@
     <MudText Typo="Typo.h6" GutterBottom="true">AAS environment</MudText>
     <MudTextField T="string" @bind-Value="_model.EnvironmentUrl" Label="Environment URL"
                   HelperText="Base URL of the BaSyx aas-environment REST API" Required="true" />
-    <MudTextField T="string" @bind-Value="_model.AasRegistryUrl" Label="AAS registry URL" Required="true" />
-    <MudTextField T="string" @bind-Value="_model.SubmodelRegistryUrl" Label="Submodel registry URL" Required="true" />
+    <MudTextField T="string" @bind-Value="_model.AasRegistryUrl" Label="AAS registry URL" Required="true"
+                  HelperText="Informational: the environment registers shells itself" />
+    <MudTextField T="string" @bind-Value="_model.SubmodelRegistryUrl" Label="Submodel registry URL" Required="true"
+                  HelperText="Informational: the environment registers submodels itself" />
     <MudTextField T="string" @bind-Value="_model.HostShellId" Label="Host shell id" Required="true" />
     <MudTextField T="string" @bind-Value="_model.HostShellIdShort" Label="Host shell idShort" Required="true" />
   </MudPaper>
 
   <MudPaper Class="pa-4 mb-4" Elevation="2">
     <MudText Typo="Typo.h6" GutterBottom="true">MQTT broker</MudText>
+    <MudSwitch T="bool" @bind-Value="_model.MqttEnabled" Label="Use MQTT" Color="Color.Primary" />
+    <MudText Typo="Typo.caption" Class="mb-2">
+      Off: no broker is needed; changes made in the AAS are read back from the environment by polling.
+    </MudText>
     <MudTextField T="string" @bind-Value="_model.MqttHost" Label="Host" Required="true" />
     <MudNumericField T="int" @bind-Value="_model.MqttPort" Label="Port" Min="1" Max="65535" />
     <MudSwitch T="bool" @bind-Value="_model.MqttUseTls" Label="Use TLS" Color="Color.Primary" />

@@ -7,6 +7,13 @@
 .PARAMETER AdminPort
   Admin UI port on 127.0.0.1 (default 5080). Persisted as a service-level
   environment variable so it survives Settings-page saves.
+.PARAMETER AasEnvironmentUrl
+  Base URL of the BaSyx aas-environment the service reads from and writes to,
+  e.g. http://basyx-server:8281. The service talks only to the environment; the
+  environment registers shells/submodels in the registries itself.
+.PARAMETER NoMqtt
+  Do not use MQTT at all. Changes made in the AAS are then read back from the
+  environment by polling (every 5 s), so no broker is needed.
 .PARAMETER MqttHost / MqttPort / MqttPlain
   Broker the service connects to. -MqttPlain disables TLS (local dev broker only).
 .PARAMETER Plugin
@@ -22,6 +29,8 @@ param(
   [string[]] $Plugin,
   [switch] $SkipPlugins,
   [int] $AdminPort,
+  [string] $AasEnvironmentUrl,
+  [switch] $NoMqtt,
   [string] $MqttHost,
   [int] $MqttPort,
   [switch] $MqttPlain
@@ -74,12 +83,17 @@ if (-not $SkipPlugins) {
 # 3. Machine-specific settings, written before the first start. Merges into any
 #    existing overrides file. Urls is only a bootstrap value here: the Settings
 #    page rewrites this file without it, so it is also set as a service env var.
-if ($AdminPort -or $MqttHost -or $MqttPort -or $MqttPlain) {
+if ($AdminPort -or $AasEnvironmentUrl -or $NoMqtt -or $MqttHost -or $MqttPort -or $MqttPlain) {
   $settings = if (Test-Path $overridesPath) { Get-Content $overridesPath -Raw | ConvertFrom-Json } else { [pscustomobject]@{} }
   function Set-Prop($obj, $name, $value) { $obj | Add-Member -NotePropertyName $name -NotePropertyValue $value -Force }
   if ($AdminPort) { Set-Prop $settings "Urls" "http://127.0.0.1:$AdminPort" }
-  if ($MqttHost -or $MqttPort -or $MqttPlain) {
+  if ($AasEnvironmentUrl) {
+    if (-not $settings.PSObject.Properties["Aas"]) { Set-Prop $settings "Aas" ([pscustomobject]@{}) }
+    Set-Prop $settings.Aas "EnvironmentUrl" $AasEnvironmentUrl.TrimEnd('/')
+  }
+  if ($NoMqtt -or $MqttHost -or $MqttPort -or $MqttPlain) {
     if (-not $settings.PSObject.Properties["Mqtt"]) { Set-Prop $settings "Mqtt" ([pscustomobject]@{}) }
+    if ($NoMqtt) { Set-Prop $settings.Mqtt "Enabled" $false }
     if ($MqttHost) { Set-Prop $settings.Mqtt "Host" $MqttHost }
     if ($MqttPort) { Set-Prop $settings.Mqtt "Port" $MqttPort }
     if ($MqttPlain) { Set-Prop $settings.Mqtt "UseTls" $false }
@@ -93,6 +107,14 @@ $log = Join-Path $env:TEMP "WindowsAAS-msi.log"
 Write-Host "Installing $msi ..."
 $proc = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /l*v `"$log`"" -Wait -PassThru
 if ($proc.ExitCode -notin 0, 3010) { throw "msiexec failed with exit code $($proc.ExitCode). See $log" }
+
+# 4b. Crash recovery: restart the service if the process dies (the MSI installs it
+#     Automatic / LocalSystem, but with no recovery actions). Re-applied on every run
+#     because a reinstall resets the service configuration.
+& sc.exe failure $serviceName reset= 86400 actions= restart/5000/restart/5000/restart/30000 | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "sc failure failed (exit $LASTEXITCODE)" }
+& sc.exe failureflag $serviceName 1 | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "sc failureflag failed (exit $LASTEXITCODE)" }
 
 # 5. Persist the admin port as a service environment variable, then restart so
 #    plugins + settings are picked up.

@@ -64,6 +64,18 @@ public class ServiceSettingsStoreTests : IDisposable
   }
 
   [Fact]
+  public async Task Mqtt_can_be_switched_off_and_the_choice_is_persisted()
+  {
+    _store.Load().MqttEnabled.ShouldBeTrue();
+
+    var model = _store.Load();
+    model.MqttEnabled = false;
+    await _store.SaveAsync(model);
+
+    JsonNode.Parse(File.ReadAllText(_overridesPath))!["Mqtt"]!["Enabled"]!.GetValue<bool>().ShouldBeFalse();
+  }
+
+  [Fact]
   public async Task Password_is_protected_on_disk_and_kept_when_left_empty()
   {
     var model = _store.Load();

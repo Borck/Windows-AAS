@@ -13,6 +13,9 @@ public interface IMqttBus
   /// <summary>Raised for every message on a subscribed topic.</summary>
   event Func<MqttMessage, CancellationToken, Task>? MessageReceived;
 
+  /// <summary>Whether the client currently holds a broker connection.</summary>
+  bool IsConnected { get; }
+
   /// <summary>Connects to the broker (idempotent).</summary>
   Task ConnectAsync(CancellationToken ct = default);
 
