@@ -1,0 +1,527 @@
+{
+  "result": [
+    {
+      "modelType": "Submodel",
+      "kind": "Instance",
+      "semanticId": {
+        "keys": [
+          {
+            "type": "GlobalReference",
+            "value": "urn:windows-aas:av:semantics:audio"
+          }
+        ],
+        "type": "ExternalReference"
+      },
+      "id": "urn:windows-aas:av:audio:1",
+      "idShort": "Render1",
+      "submodelElements": [
+        {
+          "modelType": "Property",
+          "value": "EA244WMi (NVIDIA High Definition Audio)",
+          "valueType": "xs:string",
+          "idShort": "FriendlyName"
+        },
+        {
+          "modelType": "Property",
+          "value": "Render",
+          "valueType": "xs:string",
+          "idShort": "Direction"
+        },
+        {
+          "modelType": "Property",
+          "value": "Active",
+          "valueType": "xs:string",
+          "idShort": "State"
+        },
+        {
+          "modelType": "Property",
+          "value": "true",
+          "valueType": "xs:boolean",
+          "idShort": "Enabled"
+        },
+        {
+          "modelType": "Property",
+          "value": "1",
+          "valueType": "xs:double",
+          "idShort": "Volume"
+        },
+        {
+          "modelType": "Property",
+          "value": "false",
+          "valueType": "xs:boolean",
+          "idShort": "Muted"
+        },
+        {
+          "modelType": "Property",
+          "value": "48000",
+          "valueType": "xs:integer",
+          "idShort": "SampleRate"
+        },
+        {
+          "modelType": "Property",
+          "value": "2",
+          "valueType": "xs:integer",
+          "idShort": "Channels"
+        },
+        {
+          "modelType": "Property",
+          "value": "32",
+          "valueType": "xs:integer",
+          "idShort": "BitsPerSample"
+        },
+        {
+          "modelType": "Property",
+          "value": "2026-10-24T11:22:40Z",
+          "valueType": "xs:dateTime",
+          "idShort": "LastUpdate"
+        }
+      ]
+    },
+    {
+      "modelType": "Submodel",
+      "kind": "Instance",
+      "semanticId": {
+        "keys": [
+          {
+            "type": "GlobalReference",
+            "value": "urn:windows-aas:av:semantics:audio"
+          }
+        ],
+        "type": "ExternalReference"
+      },
+      "id": "urn:windows-aas:av:audio:2",
+      "idShort": "Render2",
+      "submodelElements": [
+        {
+          "modelType": "Property",
+          "value": "Kopfhörer (KT USB Audio)",
+          "valueType": "xs:string",
+          "idShort": "FriendlyName"
+        },
+        {
+          "modelType": "Property",
+          "value": "Render",
+          "valueType": "xs:string",
+          "idShort": "Direction"
+        },
+        {
+          "modelType": "Property",
+          "value": "Active",
+          "valueType": "xs:string",
+          "idShort": "State"
+        },
+        {
+          "modelType": "Property",
+          "value": "true",
+          "valueType": "xs:boolean",
+          "idShort": "Enabled"
+        },
+        {
+          "modelType": "Property",
+          "value": "1",
+          "valueType": "xs:double",
+          "idShort": "Volume"
+        },
+        {
+          "modelType": "Property",
+          "value": "false",
+          "valueType": "xs:boolean",
+          "idShort": "Muted"
+        },
+        {
+          "modelType": "Property",
+          "value": "48000",
+          "valueType": "xs:integer",
+          "idShort": "SampleRate"
+        },
+        {
+          "modelType": "Property",
+          "value": "2",
+          "valueType": "xs:integer",
+          "idShort": "Channels"
+        },
+        {
+          "modelType": "Property",
+          "value": "32",
+          "valueType": "xs:integer",
+          "idShort": "BitsPerSample"
+        },
+        {
+          "modelType": "Property",
+          "value": "2026-10-24T11:22:40Z",
+          "valueType": "xs:dateTime",
+          "idShort": "LastUpdate"
+        }
+      ]
+    },
+    {
+      "modelType": "Submodel",
+      "kind": "Instance",
+      "semanticId": {
+        "keys": [
+          {
+            "type": "GlobalReference",
+            "value": "urn:windows-aas:av:semantics:audio"
+          }
+        ],
+        "type": "ExternalReference"
+      },
+      "id": "urn:windows-aas:av:audio:3",
+      "idShort": "Render3",
+      "submodelElements": [
+        {
+          "modelType": "Property",
+          "value": "Lautsprecher (Realtek(R) Audio)",
+          "valueType": "xs:string",
+          "idShort": "FriendlyName"
+        },
+        {
+          "modelType": "Property",
+          "value": "Render",
+          "valueType": "xs:string",
+          "idShort": "Direction"
+        },
+        {
+          "modelType": "Property",
+          "value": "Active",
+          "valueType": "xs:string",
+          "idShort": "State"
+        },
+        {
+          "modelType": "Property",
+          "value": "true",
+          "valueType": "xs:boolean",
+          "idShort": "Enabled"
+        },
+        {
+          "modelType": "Property",
+          "value": "1",
+          "valueType": "xs:double",
+          "idShort": "Volume"
+        },
+        {
+          "modelType": "Property",
+          "value": "false",
+          "valueType": "xs:boolean",
+          "idShort": "Muted"
+        },
+        {
+          "modelType": "Property",
+          "value": "48000",
+          "valueType": "xs:integer",
+          "idShort": "SampleRate"
+        },
+        {
+          "modelType": "Property",
+          "value": "2",
+          "valueType": "xs:integer",
+          "idShort": "Channels"
+        },
+        {
+          "modelType": "Property",
+          "value": "32",
+          "valueType": "xs:integer",
+          "idShort": "BitsPerSample"
+        },
+        {
+          "modelType": "Property",
+          "value": "2026-10-24T11:22:40Z",
+          "valueType": "xs:dateTime",
+          "idShort": "LastUpdate"
+        }
+      ]
+    },
+    {
+      "modelType": "Submodel",
+      "kind": "Instance",
+      "semanticId": {
+        "keys": [
+          {
+            "type": "GlobalReference",
+            "value": "urn:windows-aas:av:semantics:audio"
+          }
+        ],
+        "type": "ExternalReference"
+      },
+      "id": "urn:windows-aas:av:audio:4",
+      "idShort": "Capture4",
+      "submodelElements": [
+        {
+          "modelType": "Property",
+          "value": "Mikrofon (HD Pro Webcam C920)",
+          "valueType": "xs:string",
+          "idShort": "FriendlyName"
+        },
+        {
+          "modelType": "Property",
+          "value": "Capture",
+          "valueType": "xs:string",
+          "idShort": "Direction"
+        },
+        {
+          "modelType": "Property",
+          "value": "Active",
+          "valueType": "xs:string",
+          "idShort": "State"
+        },
+        {
+          "modelType": "Property",
+          "value": "true",
+          "valueType": "xs:boolean",
+          "idShort": "Enabled"
+        },
+        {
+          "modelType": "Property",
+          "value": "0.88822293",
+          "valueType": "xs:double",
+          "idShort": "Volume"
+        },
+        {
+          "modelType": "Property",
+          "value": "false",
+          "valueType": "xs:boolean",
+          "idShort": "Muted"
+        },
+        {
+          "modelType": "Property",
+          "value": "48000",
+          "valueType": "xs:integer",
+          "idShort": "SampleRate"
+        },
+        {
+          "modelType": "Property",
+          "value": "2",
+          "valueType": "xs:integer",
+          "idShort": "Channels"
+        },
+        {
+          "modelType": "Property",
+          "value": "32",
+          "valueType": "xs:integer",
+          "idShort": "BitsPerSample"
+        },
+        {
+          "modelType": "Property",
+          "value": "2026-10-24T11:24:24Z",
+          "valueType": "xs:dateTime",
+          "idShort": "LastUpdate"
+        }
+      ]
+    },
+    {
+      "modelType": "Submodel",
+      "kind": "Instance",
+      "semanticId": {
+        "keys": [
+          {
+            "type": "GlobalReference",
+            "value": "urn:windows-aas:av:semantics:audio"
+          }
+        ],
+        "type": "ExternalReference"
+      },
+      "id": "urn:windows-aas:av:audio:5",
+      "idShort": "Capture5",
+      "submodelElements": [
+        {
+          "modelType": "Property",
+          "value": "Mikrofonarray (Intel® Smart Sound Technologie für digitale Mikrofone)",
+          "valueType": "xs:string",
+          "idShort": "FriendlyName"
+        },
+        {
+          "modelType": "Property",
+          "value": "Capture",
+          "valueType": "xs:string",
+          "idShort": "Direction"
+        },
+        {
+          "modelType": "Property",
+          "value": "Active",
+          "valueType": "xs:string",
+          "idShort": "State"
+        },
+        {
+          "modelType": "Property",
+          "value": "true",
+          "valueType": "xs:boolean",
+          "idShort": "Enabled"
+        },
+        {
+          "modelType": "Property",
+          "value": "0.84605074",
+          "valueType": "xs:double",
+          "idShort": "Volume"
+        },
+        {
+          "modelType": "Property",
+          "value": "false",
+          "valueType": "xs:boolean",
+          "idShort": "Muted"
+        },
+        {
+          "modelType": "Property",
+          "value": "48000",
+          "valueType": "xs:integer",
+          "idShort": "SampleRate"
+        },
+        {
+          "modelType": "Property",
+          "value": "2",
+          "valueType": "xs:integer",
+          "idShort": "Channels"
+        },
+        {
+          "modelType": "Property",
+          "value": "32",
+          "valueType": "xs:integer",
+          "idShort": "BitsPerSample"
+        },
+        {
+          "modelType": "Property",
+          "value": "2026-10-24T11:22:40Z",
+          "valueType": "xs:dateTime",
+          "idShort": "LastUpdate"
+        }
+      ]
+    },
+    {
+      "id": "urn:windows-aas:av:monitor:1",
+      "idShort": "Monitor1",
+      "submodelElements": [
+        {
+          "idShort": "Enabled",
+          "value": "true"
+        },
+        {
+          "idShort": "Resolution",
+          "value": "2560x1600"
+        },
+        {
+          "idShort": "RefreshRate",
+          "value": "60"
+        },
+        {
+          "idShort": "BitDepth",
+          "value": "32"
+        },
+        {
+          "idShort": "PositionX",
+          "value": "4640"
+        },
+        {
+          "idShort": "PositionY",
+          "value": "-161"
+        },
+        {
+          "idShort": "Primary",
+          "value": "false"
+        },
+        {
+          "idShort": "DeviceName",
+          "value": "\\\\.\\DISPLAY1"
+        },
+        {
+          "idShort": "HardwareId",
+          "value": "Sample GPU"
+        },
+        {
+          "idShort": "LastUpdate",
+          "value": "2026-10-24T11:24:24Z"
+        }
+      ]
+    },
+    {
+      "id": "urn:windows-aas:av:monitor:2",
+      "idShort": "Monitor2",
+      "submodelElements": [
+        {
+          "idShort": "Enabled",
+          "value": "true"
+        },
+        {
+          "idShort": "Resolution",
+          "value": "1200x1920"
+        },
+        {
+          "idShort": "RefreshRate",
+          "value": "59"
+        },
+        {
+          "idShort": "BitDepth",
+          "value": "32"
+        },
+        {
+          "idShort": "PositionX",
+          "value": "3440"
+        },
+        {
+          "idShort": "PositionY",
+          "value": "0"
+        },
+        {
+          "idShort": "Primary",
+          "value": "false"
+        },
+        {
+          "idShort": "DeviceName",
+          "value": "\\\\.\\DISPLAY2"
+        },
+        {
+          "idShort": "HardwareId",
+          "value": "Sample GPU"
+        },
+        {
+          "idShort": "LastUpdate",
+          "value": "2026-10-24T11:24:24Z"
+        }
+      ]
+    },
+    {
+      "id": "urn:windows-aas:av:monitor:3",
+      "idShort": "Monitor3",
+      "submodelElements": [
+        {
+          "idShort": "Enabled",
+          "value": "true"
+        },
+        {
+          "idShort": "Resolution",
+          "value": "3440x1440"
+        },
+        {
+          "idShort": "RefreshRate",
+          "value": "60"
+        },
+        {
+          "idShort": "BitDepth",
+          "value": "32"
+        },
+        {
+          "idShort": "PositionX",
+          "value": "0"
+        },
+        {
+          "idShort": "PositionY",
+          "value": "0"
+        },
+        {
+          "idShort": "Primary",
+          "value": "true"
+        },
+        {
+          "idShort": "DeviceName",
+          "value": "\\\\.\\DISPLAY3"
+        },
+        {
+          "idShort": "HardwareId",
+          "value": "Sample GPU"
+        },
+        {
+          "idShort": "LastUpdate",
+          "value": "2026-10-24T11:24:24Z"
+        }
+      ]
+    }
+  ]
+}
