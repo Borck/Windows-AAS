@@ -522,6 +522,38 @@
           "value": "2026-10-24T11:24:24Z"
         }
       ]
+    },
+    {
+      "modelType": "Submodel",
+      "kind": "Instance",
+      "id": "urn:windows-aas:av:scenes",
+      "idShort": "DisplayScenes",
+      "submodelElements": [
+        {
+          "modelType": "Property",
+          "idShort": "ActiveScene",
+          "valueType": "xs:string",
+          "value": "Work"
+        },
+        {
+          "modelType": "Property",
+          "idShort": "SceneNames",
+          "valueType": "xs:string",
+          "value": "[\"Gaming\", \"Work\"]"
+        },
+        {
+          "modelType": "Property",
+          "idShort": "Layout",
+          "valueType": "xs:string",
+          "value": "[{\"name\":\"Sample Monitor1\",\"hardwareId\":\"SAM1\",\"active\":true,\"primary\":false,\"x\":4640,\"y\":-161,\"width\":2560,\"height\":1600,\"rotation\":0},{\"name\":\"Sample Monitor2\",\"hardwareId\":\"SAM2\",\"active\":true,\"primary\":false,\"x\":3440,\"y\":0,\"width\":1200,\"height\":1920,\"rotation\":0},{\"name\":\"Sample Monitor3\",\"hardwareId\":\"SAM3\",\"active\":true,\"primary\":true,\"x\":0,\"y\":0,\"width\":3440,\"height\":1440,\"rotation\":0},{\"name\":\"Samsung TV\",\"hardwareId\":\"SAM0F\",\"active\":false,\"primary\":false,\"x\":0,\"y\":0,\"width\":3840,\"height\":2160,\"rotation\":0}]"
+        },
+        {
+          "modelType": "Property",
+          "idShort": "Status",
+          "valueType": "xs:string",
+          "value": "Scene 'Work' applied."
+        }
+      ]
     }
   ]
 }
