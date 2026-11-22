@@ -100,11 +100,14 @@ in Home Assistant's configuration, and the PC applies it as a whole when it is s
 
 | Element | Meaning |
 | --- | --- |
-| `Layout` | read: JSON list of all displays: name, hardware id, `internal` (laptop panel), active, primary, position, size, rotation, and the possible `resolutions` and `refreshRates` |
-| `ApplyLayout` | write: a complete arrangement as JSON (below); applied atomically, the previous layout is restored if Windows rejects it |
+| `Layout` | read: JSON list of all connected displays, also switched-off ones: `name` (EDID), `hardwareId`, `internal` (laptop panel), `active`, `primary`, `x`, `y`, `width`, `height`, `rotation`, and the possible `resolutions` (landscape, largest first) and `refreshRates`; for a display that is off, size and modes are the last seen ones (empty until it was on once) |
+| `ApplyLayout` | write: a complete arrangement as JSON (below, at most 16 KiB and 16 displays, each `match` must hit exactly one display); applied atomically, the previous layout is restored if Windows rejects it; reads as an empty text |
 | `Status` | result of the last `ApplyLayout` (applied, or why not) |
 
 The single values per display stay in the monitor submodels (`urn:windows-aas:av:monitor:<n>`).
+The submodel appears once displays are reachable (a user is signed in and the display helper
+runs), about 30 s after that; `Layout` follows changes made on the PC within 30 s. Applying
+takes 10–40 s. Details: [PACKAGE-INSTALL.md §13.1](PACKAGE-INSTALL.md).
 
 **What Home Assistant defines** — `deploy/homeassistant/scenes.json`, read by the generator:
 
@@ -123,7 +126,7 @@ right; *Gaming*: only the Samsung TV, every display that is not listed is switch
 
 Per display: `match` (part of the monitor name or hardware id, case-insensitive, or
 `@internal` for the laptop panel), `primary`, `orientation` (`landscape`, `portrait`,
-`landscape-flipped`, `portrait-flipped`), `resolution` (`2560x1440`), `refreshRate`, `x` / `y`
+`landscape-flipped`, `portrait-flipped`), `resolution` (`2560x1440`, as listed in `resolutions`, i.e. landscape; the PC turns it to fit the orientation), `refreshRate`, `x` / `y`
 and `optional` (skip it when it is not connected instead of failing). Displays are placed left
 to right in the order listed; per scene `align` (`top`, `center`, `bottom`) aligns displays of
 different heights. Each scene object, minus its `name` and `icon`, is what a button sends as
@@ -175,8 +178,7 @@ Verified:
   (a value set in the AAS was applied on the PC, 22 s later).
 
 **Not verified:** switching a scene on the real PC from Home Assistant (the `Displays`
-submodel with `ApplyLayout` is being implemented in the display helper work and the live
-environment does not publish it yet), and the dashboard in a running Home Assistant (the instance is reachable, but the
+submodel with `ApplyLayout` is implemented on the branch `claude/quirky-galileo-381be3`, but it is not installed and the live environment does not publish it yet), and the dashboard in a running Home Assistant (the instance is reachable, but the
 package can only be placed in its configuration folder by hand, so nothing is deployed
 there yet). Card types are the standard `markdown`, `entities` and
 `picture-entity`.

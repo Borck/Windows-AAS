@@ -379,35 +379,19 @@ if ($monitors.Count -gt 0) {
 
 }
 
-# Layout picture: an SVG of the active displays. From the displays submodel's Layout when
-# the environment has one (includes rotation and switched-off displays), else from the
-# monitor submodels.
-if ($displaysSm -or $monitors.Count -gt 0) {
-  if ($displaysSm) {
-    $source = "{%- set els = $displayElements -%}`n" +
-      "{%- set raw = els | selectattr('idShort','eq','Layout') | map(attribute='value') | first | default('') -%}`n" +
-      "{%- set mons = ((raw | from_json) if raw else []) | selectattr('active') | list -%}"
-    $count = "{{ (((state_attr('sensor.windows_aas_display_state', 'submodelElements') or []) | selectattr('idShort','eq','Layout') | map(attribute='value') | first | default('[]')) | from_json | selectattr('active') | list | length) }} Bildschirme"
-  } else {
-    $entries = ($monitors | ForEach-Object {
-        $res = "states('sensor.$($_.Slug)_resolution').split('x')"
-        "{'name': '$($_.Id.Substring($_.Id.LastIndexOf(':') + 1))', " +
-        "'width': ($res | first | int(1920)), " +
-        "'height': (($res + ['1080'])[1] | int(1080)), " +
-        "'x': states('sensor.$($_.Slug)_positionx') | int(0), " +
-        "'y': states('sensor.$($_.Slug)_positiony') | int(0), " +
-        "'primary': states('sensor.$($_.Slug)_primary') | lower == 'true'}"
-      }) -join ",`n    "
-    $source = "{%- set mons = [`n    $entries`n  ] -%}"
-    $count = "$($monitors.Count) Bildschirme"
-  }
-  Add "  - sensor:"
-  Add "      - name: 'Windows AAS Display Layout'"
-  Add "        unique_id: 'windows_aas_display_layout'"
-  Add "        state: $(Q $count)"
-  Add "        icon: mdi:monitor-multiple"
-  Add "        picture: |-"
-  $svg = @"
+# Layout picture: an SVG of the active displays, drawn from the Layout of the displays
+# submodel (position, size and rotation; switched-off displays are left out).
+$source = "{%- set els = $displayElements -%}`n" +
+  "{%- set raw = els | selectattr('idShort','eq','Layout') | map(attribute='value') | first | default('') -%}`n" +
+  "{%- set mons = ((raw | from_json) if raw else []) | selectattr('active') | list -%}"
+$count = "{{ (((state_attr('sensor.windows_aas_display_state', 'submodelElements') or []) | selectattr('idShort','eq','Layout') | map(attribute='value') | first | default('[]')) | from_json | selectattr('active') | list | length) }} Bildschirme"
+Add "  - sensor:"
+Add "      - name: 'Windows AAS Display Layout'"
+Add "        unique_id: 'windows_aas_display_layout'"
+Add "        state: $(Q $count)"
+Add "        icon: mdi:monitor-multiple"
+Add "        picture: |-"
+$svg = @"
 $source
 {%- set ns = namespace(x0=0, y0=0, x1=1, y1=1) -%}
 {%- for m in mons -%}
@@ -435,8 +419,7 @@ $source
 {%- endset -%}
 data:image/svg+xml;charset=utf-8,{{ svg | urlencode }}
 "@
-  foreach ($line in ($svg -split "`r?`n")) { Add "          $line" }
-}
+foreach ($line in ($svg -split "`r?`n")) { Add "          $line" }
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $packagePath = Join-Path $OutDir "windows_aas.yaml"
