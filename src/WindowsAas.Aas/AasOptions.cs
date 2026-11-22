@@ -12,6 +12,18 @@ public sealed class AasOptions
   public string EnvironmentUrl { get; set; } = "http://localhost:8081";
 
   /// <summary>
+  /// User name for HTTP Basic authentication against the environment (for example
+  /// when it sits behind a reverse proxy). Empty means no authentication.
+  /// </summary>
+  public string? Username { get; set; }
+
+  /// <summary>
+  /// Password for <see cref="Username"/>. Stored DPAPI-protected (<c>dpapi:</c> prefix)
+  /// in the overrides file and decrypted at startup.
+  /// </summary>
+  public string? Password { get; set; }
+
+  /// <summary>
   /// Base URL of the AAS registry. Informational: the service only talks to the
   /// environment, which registers shells itself.
   /// </summary>

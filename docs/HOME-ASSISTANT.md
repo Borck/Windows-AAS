@@ -24,11 +24,23 @@ The entities depend on the devices the PC reports, so the files are generated fr
 AAS. From the repository (PowerShell 5.1 or 7):
 
 ```powershell
-./deploy/homeassistant/New-HomeAssistantConfig.ps1 -EnvironmentUrl http://192.168.2.3:8281
+./deploy/homeassistant/New-HomeAssistantConfig.ps1 `
+  -EnvironmentUrl https://basyx.borckla.de -Credential (Get-Credential homeassistant)
 ```
 
 `-EnvironmentUrl` must be the address **Home Assistant** reaches the environment at.
-Output in `deploy/homeassistant/generated/`:
+The environment sits behind Traefik and needs HTTP Basic credentials
+([BASYX-SERVER.md](BASYX-SERVER.md)); `-Credential` is only used by the script to read
+the device list and is not written to the output. The generated files authenticate
+through two entries in Home Assistant's `secrets.yaml`:
+
+```yaml
+basyx_user: homeassistant
+basyx_password: <the homeassistant password from BASYX-SERVER.md>
+```
+
+(`-NoAuth` generates a configuration without authentication, for an unsecured
+environment.) Output in `deploy/homeassistant/generated/`:
 
 | File | Goes to | Contains |
 | --- | --- | --- |
@@ -68,7 +80,8 @@ Alternative without YAML mode: create a dashboard in the UI, open its *Raw
 configuration editor* and paste the content of `windows_aas_dashboard.yaml`.
 
 The HA host must reach the environment URL (the generated config contains it). The
-environment has no authentication in the reference setup — keep it on the LAN.
+reference environment is published by Traefik for the internal network only and
+requires the Basic credentials above.
 
 ## 3. Using it
 

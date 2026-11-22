@@ -14,9 +14,63 @@ views:
 
       - type: markdown
         title: Bildschirme
-        content: |
-          Der Windows-Dienst meldet derzeit **keine Bildschirme** (ein Dienst hat keinen Desktop).
-          Sobald welche in der AAS stehen, Konfiguration neu erzeugen.
+        content: Anordnung der Bildschirme (Hauptbildschirm heller).
+
+      - type: picture-entity
+        entity: sensor.windows_aas_display_layout
+        show_name: false
+        show_state: true
+
+      - type: entities
+        title: 'Bildschirm 1 (\\.\DISPLAY1)'
+        show_header_toggle: false
+        entities:
+          - entity: select.windows_aas_monitor1_resolution_set
+            name: Auflösung
+          - entity: select.windows_aas_monitor1_refreshrate_set
+            name: Bildwiederholrate (Hz)
+          - entity: select.windows_aas_monitor1_bitdepth_set
+            name: Farbtiefe (Bit)
+          - entity: sensor.windows_aas_monitor1_positionx
+            name: Position X
+          - entity: sensor.windows_aas_monitor1_positiony
+            name: Position Y
+          - entity: sensor.windows_aas_monitor1_lastupdate
+            name: Zuletzt aktualisiert
+
+      - type: entities
+        title: 'Bildschirm 2 (\\.\DISPLAY2) - Hauptbildschirm'
+        show_header_toggle: false
+        entities:
+          - entity: select.windows_aas_monitor2_resolution_set
+            name: Auflösung
+          - entity: select.windows_aas_monitor2_refreshrate_set
+            name: Bildwiederholrate (Hz)
+          - entity: select.windows_aas_monitor2_bitdepth_set
+            name: Farbtiefe (Bit)
+          - entity: sensor.windows_aas_monitor2_positionx
+            name: Position X
+          - entity: sensor.windows_aas_monitor2_positiony
+            name: Position Y
+          - entity: sensor.windows_aas_monitor2_lastupdate
+            name: Zuletzt aktualisiert
+
+      - type: entities
+        title: 'Bildschirm 3 (\\.\DISPLAY3)'
+        show_header_toggle: false
+        entities:
+          - entity: select.windows_aas_monitor3_resolution_set
+            name: Auflösung
+          - entity: select.windows_aas_monitor3_refreshrate_set
+            name: Bildwiederholrate (Hz)
+          - entity: select.windows_aas_monitor3_bitdepth_set
+            name: Farbtiefe (Bit)
+          - entity: sensor.windows_aas_monitor3_positionx
+            name: Position X
+          - entity: sensor.windows_aas_monitor3_positiony
+            name: Position Y
+          - entity: sensor.windows_aas_monitor3_lastupdate
+            name: Zuletzt aktualisiert
 
       - type: markdown
         title: Audioausgabe
@@ -67,6 +121,36 @@ views:
           - entity: sensor.windows_aas_render3_lastupdate
             name: Zuletzt aktualisiert
 
+      - type: entities
+        title: 'Lautsprecher (Steam Streaming Microphone)'
+        show_header_toggle: false
+        entities:
+          - entity: number.windows_aas_render4_volume_set
+            name: Lautstärke
+          - entity: switch.windows_aas_render4_mute
+            name: Stumm
+          - entity: sensor.windows_aas_render4_state
+            name: Status
+          - entity: sensor.windows_aas_render4_format
+            name: Format
+          - entity: sensor.windows_aas_render4_lastupdate
+            name: Zuletzt aktualisiert
+
+      - type: entities
+        title: 'Lautsprecher (Steam Streaming Speakers)'
+        show_header_toggle: false
+        entities:
+          - entity: number.windows_aas_render5_volume_set
+            name: Lautstärke
+          - entity: switch.windows_aas_render5_mute
+            name: Stumm
+          - entity: sensor.windows_aas_render5_state
+            name: Status
+          - entity: sensor.windows_aas_render5_format
+            name: Format
+          - entity: sensor.windows_aas_render5_lastupdate
+            name: Zuletzt aktualisiert
+
       - type: markdown
         title: Audioeingabe
         content: 'Aufnahmegeräte – Pegel und Stummschaltung.'
@@ -75,28 +159,73 @@ views:
         title: 'Mikrofon (HD Pro Webcam C920)'
         show_header_toggle: false
         entities:
-          - entity: number.windows_aas_capture4_volume_set
+          - entity: number.windows_aas_capture6_volume_set
             name: Lautstärke
-          - entity: switch.windows_aas_capture4_mute
+          - entity: switch.windows_aas_capture6_mute
             name: Stumm
-          - entity: sensor.windows_aas_capture4_state
+          - entity: sensor.windows_aas_capture6_state
             name: Status
-          - entity: sensor.windows_aas_capture4_format
+          - entity: sensor.windows_aas_capture6_format
             name: Format
-          - entity: sensor.windows_aas_capture4_lastupdate
+          - entity: sensor.windows_aas_capture6_lastupdate
+            name: Zuletzt aktualisiert
+
+      - type: entities
+        title: 'Mikrofon (Steam Streaming Microphone)'
+        show_header_toggle: false
+        entities:
+          - entity: number.windows_aas_capture7_volume_set
+            name: Lautstärke
+          - entity: switch.windows_aas_capture7_mute
+            name: Stumm
+          - entity: sensor.windows_aas_capture7_state
+            name: Status
+          - entity: sensor.windows_aas_capture7_format
+            name: Format
+          - entity: sensor.windows_aas_capture7_lastupdate
             name: Zuletzt aktualisiert
 
       - type: entities
         title: 'Mikrofonarray (Intel® Smart Sound Technologie für digitale Mikrofone)'
         show_header_toggle: false
         entities:
-          - entity: number.windows_aas_capture5_volume_set
+          - entity: number.windows_aas_capture8_volume_set
             name: Lautstärke
-          - entity: switch.windows_aas_capture5_mute
+          - entity: switch.windows_aas_capture8_mute
             name: Stumm
-          - entity: sensor.windows_aas_capture5_state
+          - entity: sensor.windows_aas_capture8_state
             name: Status
-          - entity: sensor.windows_aas_capture5_format
+          - entity: sensor.windows_aas_capture8_format
             name: Format
-          - entity: sensor.windows_aas_capture5_lastupdate
+          - entity: sensor.windows_aas_capture8_lastupdate
+            name: Zuletzt aktualisiert
+
+      - type: entities
+        title: 'Mikrofonarray (Intel® Smart Sound Technologie für digitale Mikrofone)'
+        show_header_toggle: false
+        entities:
+          - entity: number.windows_aas_capture9_volume_set
+            name: Lautstärke
+          - entity: switch.windows_aas_capture9_mute
+            name: Stumm
+          - entity: sensor.windows_aas_capture9_state
+            name: Status
+          - entity: sensor.windows_aas_capture9_format
+            name: Format
+          - entity: sensor.windows_aas_capture9_lastupdate
+            name: Zuletzt aktualisiert
+
+      - type: entities
+        title: 'Mikrofonarray (Intel® Smart Sound Technologie für digitale Mikrofone)'
+        show_header_toggle: false
+        entities:
+          - entity: number.windows_aas_capture10_volume_set
+            name: Lautstärke
+          - entity: switch.windows_aas_capture10_mute
+            name: Stumm
+          - entity: sensor.windows_aas_capture10_state
+            name: Status
+          - entity: sensor.windows_aas_capture10_format
+            name: Format
+          - entity: sensor.windows_aas_capture10_lastupdate
             name: Zuletzt aktualisiert

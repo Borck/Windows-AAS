@@ -49,7 +49,15 @@ builder.Host.UseSerilog((context, services, configuration) => configuration
 
 // Options bound from configuration. The MQTT password is stored DPAPI-protected
 // in the overrides file and decrypted here before anything consumes it.
-builder.Services.Configure<AasOptions>(builder.Configuration.GetSection(AasOptions.SectionName));
+builder.Services.AddOptions<AasOptions>()
+  .Bind(builder.Configuration.GetSection(AasOptions.SectionName))
+  .PostConfigure<ISecretProtector>((o, protector) =>
+  {
+    if (o.Password is { } password)
+    {
+      o.Password = ProtectedValue.Unprotect(protector, password);
+    }
+  });
 builder.Services.AddOptions<MqttOptions>()
   .Bind(builder.Configuration.GetSection(MqttOptions.SectionName))
   .PostConfigure<ISecretProtector>((o, protector) =>

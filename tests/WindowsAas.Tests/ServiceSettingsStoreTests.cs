@@ -95,6 +95,48 @@ public class ServiceSettingsStoreTests : IDisposable
       .GetValue<string>().ShouldBe(stored);
   }
 
+  [Fact]
+  public async Task Aas_credentials_are_protected_on_disk_and_kept_when_left_empty()
+  {
+    var model = _store.Load();
+    model.AasUsername = "windows-aas";
+    model.AasPassword = "s3cret";
+    await _store.SaveAsync(model);
+
+    var aas = JsonNode.Parse(File.ReadAllText(_overridesPath))!["Aas"]!;
+    aas["Username"]!.GetValue<string>().ShouldBe("windows-aas");
+    var stored = aas["Password"]!.GetValue<string>();
+    stored.ShouldStartWith(ProtectedValue.Prefix);
+    stored.ShouldNotContain("s3cret");
+
+    // Saving again without re-entering the password keeps the ciphertext.
+    // (Options are bound once at startup, so the form carries the user name forward.)
+    var second = _store.Load();
+    second.AasUsername = "windows-aas";
+    second.AasPassword = "";
+    await _store.SaveAsync(second);
+
+    JsonNode.Parse(File.ReadAllText(_overridesPath))!["Aas"]!["Password"]!
+      .GetValue<string>().ShouldBe(stored);
+  }
+
+  [Fact]
+  public async Task Clearing_the_aas_user_name_removes_the_credentials()
+  {
+    var model = _store.Load();
+    model.AasUsername = "windows-aas";
+    model.AasPassword = "s3cret";
+    await _store.SaveAsync(model);
+
+    var cleared = _store.Load();
+    cleared.AasUsername = "";
+    await _store.SaveAsync(cleared);
+
+    var aas = JsonNode.Parse(File.ReadAllText(_overridesPath))!["Aas"]!;
+    aas["Username"].ShouldBeNull();
+    aas["Password"].ShouldBeNull();
+  }
+
   [Theory]
   [InlineData("EnvironmentUrl", "not a url")]
   [InlineData("MqttPort", "0")]

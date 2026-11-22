@@ -12,6 +12,13 @@
   Re-run it when devices are added or removed. See docs/HOME-ASSISTANT.md.
 .PARAMETER EnvironmentUrl
   Base URL of the BaSyx aas-environment as reachable from Home Assistant.
+.PARAMETER Credential
+  HTTP Basic credentials, used only by this script to read the environment while
+  generating (not written to the output).
+.PARAMETER NoAuth
+  The environment needs no authentication. Otherwise the generated configuration
+  authenticates with HTTP Basic using the secrets basyx_user and basyx_password from
+  Home Assistant's secrets.yaml.
 .PARAMETER FromJson
   Read the submodels from a file in the environment's /submodels response format
   instead of the network (offline use, tests).
@@ -22,7 +29,9 @@
 #>
 [CmdletBinding()]
 param(
-  [string] $EnvironmentUrl = "http://192.168.2.3:8281",
+  [string] $EnvironmentUrl = "https://basyx.borckla.de",
+  [pscredential] $Credential,
+  [switch] $NoAuth,
   [string] $FromJson,
   [string] $OutDir = (Join-Path $PSScriptRoot "generated"),
   [int] $ScanInterval = 5
@@ -30,6 +39,13 @@ param(
 
 $ErrorActionPreference = "Stop"
 $EnvironmentUrl = $EnvironmentUrl.TrimEnd('/')
+
+# Authentication lines for rest / rest_command entries (indent = leading spaces).
+function Get-AuthLines([int] $indent) {
+  if ($NoAuth) { return @() }
+  $pad = " " * $indent
+  @("${pad}authentication: basic", "${pad}username: !secret basyx_user", "${pad}password: !secret basyx_password")
+}
 
 function ConvertTo-Base64Url([string] $text) {
   [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($text)).TrimEnd('=').Replace('+', '-').Replace('/', '_')
@@ -44,7 +60,14 @@ if ($FromJson) {
 } else {
   $all = @()
   $url = "$EnvironmentUrl/submodels?limit=500"
-  $page = Invoke-RestMethod $url -TimeoutSec 20
+  $request = @{ Uri = $url; TimeoutSec = 20 }
+  if ($Credential) {
+    # Send the header ourselves: Windows PowerShell 5.1 has no -Authentication Basic.
+    $plain = $Credential.GetNetworkCredential()
+    $token = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("$($plain.UserName):$($plain.Password)"))
+    $request.Headers = @{ Authorization = "Basic $token" }
+  }
+  $page = Invoke-RestMethod @request
   $all += $page.result
 }
 
@@ -80,6 +103,7 @@ function Elem([string] $idShort) {
 
 function Add-RestSensors($dev, [string[]] $elements, [switch] $WithFormat) {
   Add "  - resource: $(Q "$EnvironmentUrl/submodels/$($dev.B64)")"
+  foreach ($l in (Get-AuthLines 4)) { Add $l }
   Add "    scan_interval: $ScanInterval"
   Add "    timeout: 10"
   Add "    sensor:"
@@ -116,6 +140,7 @@ Add "# it from there and applies it to the PC (takes ~10-25 s) and writes the re
 Add "rest_command:"
 Add "  windows_aas_set:"
 Add "    url: $(Q "$EnvironmentUrl/submodels/{{ submodel }}/submodel-elements/{{ path }}/`$value")"
+foreach ($l in (Get-AuthLines 4)) { Add $l }
 Add "    method: patch"
 Add "    content_type: application/json"
 Add "    payload: $(Q '"{{ value }}"')"

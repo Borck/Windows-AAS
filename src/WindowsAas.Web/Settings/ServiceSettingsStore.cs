@@ -23,6 +23,12 @@ public sealed class ServiceSettingsModel
   // AAS environment + registries.
   public string EnvironmentUrl { get; set; } = string.Empty;
 
+  public string AasUsername { get; set; } = string.Empty;
+
+  public string AasPassword { get; set; } = string.Empty;
+
+  public bool AasPasswordIsSet { get; set; }
+
   public string AasRegistryUrl { get; set; } = string.Empty;
 
   public string SubmodelRegistryUrl { get; set; } = string.Empty;
@@ -83,6 +89,8 @@ public sealed class ServiceSettingsStore(
     return new ServiceSettingsModel
     {
       EnvironmentUrl = aas.EnvironmentUrl,
+      AasUsername = aas.Username ?? string.Empty,
+      AasPasswordIsSet = !string.IsNullOrEmpty(aas.Password),
       AasRegistryUrl = aas.AasRegistryUrl,
       SubmodelRegistryUrl = aas.SubmodelRegistryUrl,
       HostShellId = aas.HostShellId,
@@ -144,11 +152,24 @@ public sealed class ServiceSettingsStore(
     // Empty password field means "keep the stored one"; carry the existing
     // ciphertext forward so a save never silently drops credentials.
     var password = string.IsNullOrEmpty(model.MqttPassword)
-      ? ReadStoredPassword()
+      ? ReadStoredPassword("Mqtt")
       : ProtectedValue.Protect(secrets, model.MqttPassword);
     if (password is not null)
     {
       root["Mqtt"]!["Password"] = password;
+    }
+
+    // AAS environment credentials (HTTP Basic). An empty user name removes them.
+    if (!string.IsNullOrEmpty(model.AasUsername))
+    {
+      root["Aas"]!["Username"] = model.AasUsername;
+      var aasPassword = string.IsNullOrEmpty(model.AasPassword)
+        ? ReadStoredPassword("Aas")
+        : ProtectedValue.Protect(secrets, model.AasPassword);
+      if (aasPassword is not null)
+      {
+        root["Aas"]!["Password"] = aasPassword;
+      }
     }
 
     Directory.CreateDirectory(Path.GetDirectoryName(overridesPath)!);
@@ -201,7 +222,7 @@ public sealed class ServiceSettingsStore(
     }
   }
 
-  private string? ReadStoredPassword()
+  private string? ReadStoredPassword(string section)
   {
     if (!File.Exists(overridesPath))
     {
@@ -209,6 +230,6 @@ public sealed class ServiceSettingsStore(
     }
 
     var existing = JsonNode.Parse(File.ReadAllText(overridesPath));
-    return existing?["Mqtt"]?["Password"]?.GetValue<string>();
+    return existing?[section]?["Password"]?.GetValue<string>();
   }
 }

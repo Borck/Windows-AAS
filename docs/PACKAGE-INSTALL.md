@@ -94,14 +94,24 @@ reports "Bridge failed".
 skip step 2 (no local Docker needed) and point the service at that environment:
 
 ```powershell
-.\install.ps1 -AdminPort 5180 -AasEnvironmentUrl http://192.168.2.3:8281 -NoMqtt
+$pw = Read-Host "BaSyX API password" -AsSecureString
+.\install.ps1 -AdminPort 5180 -AasEnvironmentUrl https://basyx.borckla.de `
+  -AasUsername windows-aas -AasPassword $pw -NoMqtt
 ```
 
 The service talks **only to the environment**: it writes the host AAS, the
 submodels and their values there and reads changes made in the AAS back from there
 (polling, no MQTT broker needed). The environment registers everything in the
-registries itself. This is how the reference machine is installed (§9). How to set
-that server up: [§12](#12-setting-up-the-basyx-environment-basyx-starter-kit).
+registries itself. This is how the reference machine is installed (§9). The
+environment is published and secured through Traefik, see
+[BASYX-SERVER.md](BASYX-SERVER.md); how to set up BaSyx itself:
+[§12](#12-setting-up-the-basyx-environment-basyx-starter-kit).
+
+`-AasUsername`/`-AasPassword` are only needed when the environment requires HTTP
+Basic authentication (it does behind Traefik). The password is stored encrypted
+(DPAPI, machine scope) in `settings.overrides.json`; it can also be changed on the
+admin UI's Settings page. Without these parameters the stored credentials stay as
+they are.
 
 To install on a *different* machine, copy `dist\WindowsAAS-<version>.zip`, extract
 it, and run steps 2–3 there (Docker + admin rights needed; no .NET, no source).
@@ -125,6 +135,7 @@ it, and run steps 2–3 there (Docker + admin rights needed; no .NET, no source)
 | --- | --- | --- |
 | `-AdminPort` | 5080 | Admin UI port, bound to `127.0.0.1` only |
 | `-AasEnvironmentUrl` | `http://localhost:8081` | BaSyx `aas-environment` the service reads/writes (the only BaSyx endpoint it uses) |
+| `-AasUsername`, `-AasPassword` | none | HTTP Basic credentials for the environment (password as `SecureString`, stored DPAPI-encrypted) |
 | `-NoMqtt` | MQTT on | Use no broker at all; changes made in the AAS are read back from the environment every 5 s |
 | `-MqttHost` | `localhost` | Broker host |
 | `-MqttPort` | 8883 | Broker port |
@@ -308,26 +319,30 @@ Docker Desktop 29.9.1.
   the existing demo AAS `Werkzeugmaschine` untouched. Round trip checked by changing a
   microphone level (`urn:windows-aas:av:audio:4`/`Volume`) in the server AAS —
   Windows applied it ("Applied … from the AAS" in the log) — and restoring it.
+- Since 2026-11-22 the environment is no longer reached on a raw port but through
+  Traefik: `-AasEnvironmentUrl https://basyx.borckla.de -AasUsername windows-aas
+  -AasPassword <secure string> -NoMqtt` (everything else unchanged). Setup and
+  security model: [BASYX-SERVER.md](BASYX-SERVER.md).
 - The local dev stack (`infra/`, §3 step 2) is only a development fallback; the
   containers started during the first install were removed again
   (`docker compose -p windows-aas down -v`).
 
-**Reference server stack** (Docker project `automation-basyx-aas`, Java images
-`2.0.0-SNAPSHOT`, as listed in Portainer; the server's hostname/IP is not part of
-that listing and must be added here once Windows-AAS is switched over):
+**Reference server stack** (Portainer stack `automation-basyx-aas` on 192.168.2.3,
+Java images `2.0.0-SNAPSHOT`). No service publishes a host port any more; all of it
+is reached through Traefik on `https://basyx.borckla.de` (internal network only):
 
-| Service | Image | Published port |
+| Service | Image | Path on `basyx.borckla.de` |
 | --- | --- | --- |
-| AAS environment (`…-aas-env-1`) | `eclipsebasyx/aas-environment` | **8281** → 8081 |
-| AAS registry | `eclipsebasyx/aas-registry-log-mongodb` | 8282 → 8080 |
-| Submodel registry | `eclipsebasyx/submodel-registry-log-mongodb` | 8283 → 8080 |
-| AAS discovery | `eclipsebasyx/aas-discovery` | 8284 → 8081 |
-| Web UI | `eclipsebasyx/aas-gui` | 3200 → 3000 |
-| Dashboard API | `aaronzi/basyx-dashboard-api` | 8285 → 8085 |
+| AAS environment | `eclipsebasyx/aas-environment` | `/shells`, `/submodels`, `/concept-descriptions`, `/serialization`, `/upload` |
+| AAS registry | `eclipsebasyx/aas-registry-log-mongodb` | `/shell-descriptors` |
+| Submodel registry | `eclipsebasyx/submodel-registry-log-mongodb` | `/submodel-descriptors` |
+| AAS discovery | `eclipsebasyx/aas-discovery` | `/lookup` |
+| Web UI | `eclipsebasyx/aas-gui` | `/` |
+| Dashboard API | `aaronzi/basyx-dashboard-api` | `/api` |
 | MongoDB, Mosquitto, InfluxDB, Telegraf | `mongodb-without-avx`, `eclipse-mosquitto:2.0.15`, `influxdb:2`, `telegraf` | none (internal) |
 
-Windows-AAS needs only the environment (`http://<server>:8281`). Its Mosquitto is
-internal and not needed (`-NoMqtt`, §12.3).
+Windows-AAS needs only the environment (`https://basyx.borckla.de`, with Basic
+credentials). Its Mosquitto is internal and not needed (`-NoMqtt`, §12.3).
 
 ## 10. Troubleshooting
 
@@ -337,6 +352,7 @@ internal and not needed (`-NoMqtt`, §12.3).
 | `Checksum mismatch` | Bundle was modified/corrupted; rebuild or re-extract |
 | `msiexec failed with exit code 1603` | Read `%TEMP%\WindowsAAS-msi.log`; the MSI starts the service and can fail if it does not come up (e.g. the admin port is in use). Check §5 and pass another `-AdminPort` |
 | Service stops right after start | Port clash on the admin port; see the service log (§7) |
+| Log shows `401` / `Unauthorized` from the environment | Wrong or missing `-AasUsername`/`-AasPassword`; set them again with `install.ps1` or on the Settings page, then restart the service |
 | Log shows `Bridge failed to start; retrying in …` | Broker or environment not reachable (yet). It retries by itself; if it never stops, check `-MqttHost/-MqttPort`, `-AasEnvironmentUrl`, firewall |
 | Plugins enabled but AAS has no submodels | Bridge still starting (wait ~1 min) or retrying — see log |
 | Creating the shell fails with HTTP 500 | Stale registry descriptor, see §6 |

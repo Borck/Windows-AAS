@@ -198,10 +198,46 @@ public class BaSyxAasEnvironmentClientTests
     calls.ShouldBe([$"GET /shells/{EncodedShell}", "POST /shells"]);
   }
 
-  private static BaSyxAasEnvironmentClient CreateClient(Func<HttpRequestMessage, HttpResponseMessage> respond) =>
+  [Fact]
+  public async Task Requests_carry_basic_authentication_when_credentials_are_configured()
+  {
+    System.Net.Http.Headers.AuthenticationHeaderValue? header = null;
+    var client = CreateClient(
+      request =>
+      {
+        header = request.Headers.Authorization;
+        return new HttpResponseMessage(HttpStatusCode.OK);
+      },
+      new AasOptions { EnvironmentUrl = "http://aas.test", Username = "windows-aas", Password = "s3cret" });
+
+    (await client.HostShellExistsAsync()).ShouldBeTrue();
+
+    header.ShouldNotBeNull();
+    header.Scheme.ShouldBe("Basic");
+    System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(header.Parameter!)).ShouldBe("windows-aas:s3cret");
+  }
+
+  [Fact]
+  public async Task Requests_are_anonymous_without_a_user_name()
+  {
+    System.Net.Http.Headers.AuthenticationHeaderValue? header = null;
+    var client = CreateClient(request =>
+    {
+      header = request.Headers.Authorization;
+      return new HttpResponseMessage(HttpStatusCode.OK);
+    });
+
+    await client.HostShellExistsAsync();
+
+    header.ShouldBeNull();
+  }
+
+  private static BaSyxAasEnvironmentClient CreateClient(
+    Func<HttpRequestMessage, HttpResponseMessage> respond,
+    AasOptions? options = null) =>
     new(
       new HttpClient(new FakeHttpMessageHandler(respond)),
-      Options.Create(new AasOptions { EnvironmentUrl = "http://aas.test" }),
+      Options.Create(options ?? new AasOptions { EnvironmentUrl = "http://aas.test" }),
       NullLogger<BaSyxAasEnvironmentClient>.Instance,
       new FixedTimeProvider(DateTimeOffset.Parse(Now, System.Globalization.CultureInfo.InvariantCulture)));
 

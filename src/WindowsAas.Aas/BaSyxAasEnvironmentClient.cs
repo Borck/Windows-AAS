@@ -21,8 +21,21 @@ public sealed class BaSyxAasEnvironmentClient(
   ILogger<BaSyxAasEnvironmentClient> logger,
   TimeProvider? timeProvider = null) : IAasEnvironmentClient
 {
-  private readonly AasOptions _options = options.Value;
+  private readonly AasOptions _options = ConfigureAuthentication(httpClient, options.Value);
   private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
+
+  private static AasOptions ConfigureAuthentication(HttpClient client, AasOptions options)
+  {
+    if (!string.IsNullOrEmpty(options.Username))
+    {
+      var token = Convert.ToBase64String(
+        Encoding.UTF8.GetBytes($"{options.Username}:{options.Password}"));
+      client.DefaultRequestHeaders.Authorization =
+        new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", token);
+    }
+
+    return options;
+  }
 
   public async Task EnsureHostShellAsync(CancellationToken ct = default)
   {

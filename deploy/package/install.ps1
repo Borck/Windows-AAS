@@ -11,6 +11,10 @@
   Base URL of the BaSyx aas-environment the service reads from and writes to,
   e.g. http://basyx-server:8281. The service talks only to the environment; the
   environment registers shells/submodels in the registries itself.
+.PARAMETER AasUsername / AasPassword
+  HTTP Basic credentials for the environment (when it sits behind a reverse proxy).
+  The password is a SecureString and is stored DPAPI-protected (machine scope), never
+  in clear text. Omit both to keep the credentials already stored.
 .PARAMETER NoMqtt
   Do not use MQTT at all. Changes made in the AAS are then read back from the
   environment by polling (every 5 s), so no broker is needed.
@@ -30,6 +34,8 @@ param(
   [switch] $SkipPlugins,
   [int] $AdminPort,
   [string] $AasEnvironmentUrl,
+  [string] $AasUsername,
+  [securestring] $AasPassword,
   [switch] $NoMqtt,
   [string] $MqttHost,
   [int] $MqttPort,
@@ -67,13 +73,21 @@ New-Item -ItemType Directory -Force -Path $pluginsRoot | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "icacls failed on $dataRoot" }
 
 # 2. Plugins (before the MSI, so the first service start already loads them).
+#    On an upgrade the running service holds the plugin DLLs open (robocopy would
+#    wait on them practically forever), so stop it first; the MSI starts it again.
+$existing = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
+if ($existing -and $existing.Status -ne "Stopped") {
+  Write-Host "Stopping service $serviceName ..."
+  Stop-Service -Name $serviceName -Force
+  $existing.WaitForStatus("Stopped", [TimeSpan]::FromSeconds(60))
+}
 if (-not $SkipPlugins) {
   $available = Get-ChildItem (Join-Path $BundleDir "plugins") -Directory -ErrorAction SilentlyContinue
   if ($Plugin) { $available = $available | Where-Object { $Plugin -contains $_.Name } }
   foreach ($p in $available) {
     $dest = Join-Path $pluginsRoot $p.Name
     # /E /PURGE = mirror, but keep the .disabled marker an admin may have set.
-    & robocopy $p.FullName $dest /E /PURGE /XF .disabled /NFL /NDL /NJH /NJS /NP | Out-Null
+    & robocopy $p.FullName $dest /E /PURGE /XF .disabled /R:2 /W:2 /NFL /NDL /NJH /NJS /NP | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "robocopy failed for plugin $($p.Name) (exit $LASTEXITCODE)" }
     Write-Host "Plugin installed: $($p.Name)"
   }
@@ -83,13 +97,33 @@ if (-not $SkipPlugins) {
 # 3. Machine-specific settings, written before the first start. Merges into any
 #    existing overrides file. Urls is only a bootstrap value here: the Settings
 #    page rewrites this file without it, so it is also set as a service env var.
-if ($AdminPort -or $AasEnvironmentUrl -or $NoMqtt -or $MqttHost -or $MqttPort -or $MqttPlain) {
+if ($AasUsername -xor $AasPassword) { throw "-AasUsername and -AasPassword must be given together." }
+
+# DPAPI (machine scope) with the same entropy as WindowsAas.Security.DpapiSecretProtector,
+# so the service can decrypt what is written here ("dpapi:" prefix, base64).
+function Protect-Secret([securestring] $secret) {
+  Add-Type -AssemblyName System.Security
+  $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secret)
+  try { $plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) }
+  finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
+  $cipher = [Security.Cryptography.ProtectedData]::Protect(
+    [Text.Encoding]::UTF8.GetBytes($plain),
+    [Text.Encoding]::UTF8.GetBytes("WindowsAAS.v1"),
+    [Security.Cryptography.DataProtectionScope]::LocalMachine)
+  "dpapi:" + [Convert]::ToBase64String($cipher)
+}
+
+if ($AdminPort -or $AasEnvironmentUrl -or $AasUsername -or $NoMqtt -or $MqttHost -or $MqttPort -or $MqttPlain) {
   $settings = if (Test-Path $overridesPath) { Get-Content $overridesPath -Raw | ConvertFrom-Json } else { [pscustomobject]@{} }
   function Set-Prop($obj, $name, $value) { $obj | Add-Member -NotePropertyName $name -NotePropertyValue $value -Force }
   if ($AdminPort) { Set-Prop $settings "Urls" "http://127.0.0.1:$AdminPort" }
-  if ($AasEnvironmentUrl) {
+  if ($AasEnvironmentUrl -or $AasUsername) {
     if (-not $settings.PSObject.Properties["Aas"]) { Set-Prop $settings "Aas" ([pscustomobject]@{}) }
-    Set-Prop $settings.Aas "EnvironmentUrl" $AasEnvironmentUrl.TrimEnd('/')
+  }
+  if ($AasEnvironmentUrl) { Set-Prop $settings.Aas "EnvironmentUrl" $AasEnvironmentUrl.TrimEnd('/') }
+  if ($AasUsername) {
+    Set-Prop $settings.Aas "Username" $AasUsername
+    Set-Prop $settings.Aas "Password" (Protect-Secret $AasPassword)
   }
   if ($NoMqtt -or $MqttHost -or $MqttPort -or $MqttPlain) {
     if (-not $settings.PSObject.Properties["Mqtt"]) { Set-Prop $settings "Mqtt" ([pscustomobject]@{}) }
@@ -124,7 +158,13 @@ if ($AdminPort) {
 }
 $restarted = (Get-Date).AddSeconds(-1)
 Restart-Service $serviceName
+# Without -AdminPort, probe the port an earlier run stored in the service environment.
 $url = if ($AdminPort) { "http://127.0.0.1:$AdminPort" } else { "http://127.0.0.1:5080" }
+if (-not $AdminPort) {
+  $stored = (Get-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\$serviceName" -Name Environment -ErrorAction SilentlyContinue).Environment |
+    Where-Object { $_ -like "Urls=*" } | Select-Object -First 1
+  if ($stored) { $url = $stored.Substring(5) }
+}
 
 # 6. Verify: service running, UI answering, plugins enabled (service log).
 $svc = Get-Service $serviceName
