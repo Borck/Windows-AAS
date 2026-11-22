@@ -32,7 +32,7 @@ manages plugins, logs and updates.
 | [docs/INSTALL.md](docs/INSTALL.md) | Docker stack, MSI/winget install, configuration |
 | [docs/PACKAGE-INSTALL.md](docs/PACKAGE-INSTALL.md) | Build the install bundle (service + all plugins) and install it, step by step |
 | [docs/BASYX-SERVER.md](docs/BASYX-SERVER.md) | BaSyX on the home server: published through Traefik, SSO for browsers, Basic auth for machines |
-| [docs/HOME-ASSISTANT.md](docs/HOME-ASSISTANT.md) | Home Assistant dashboard for audio and displays (generated from the AAS) |
+| [docs/HOME-ASSISTANT.md](docs/HOME-ASSISTANT.md) | Home Assistant dashboard for audio, displays and display scenes (generated from the AAS) |
 | [docs/STRIDE.md](docs/STRIDE.md) | Threat model and mitigations |
 | [docs/PLUGIN-AUTHORING.md](docs/PLUGIN-AUTHORING.md) | Build and publish a plugin |
 | [REQUIREMENTS.md](REQUIREMENTS.md) | Original requirements (ground truth) |
