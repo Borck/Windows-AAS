@@ -11,10 +11,11 @@ views:
         content: |
           Aktive Szene: **{{ states('sensor.windows_aas_display_scene') }}**
 
-          {{ states('sensor.windows_aas_display_scene_status') }}
+          {{ states('sensor.windows_aas_display_status') }}
 
-          Das Umschalten dauert etwa 10–25 Sekunden. Die Szenen werden auf dem PC in der
-          Datei scenes.json definiert.
+          Die Szenen sind in Home Assistant definiert (scenes.json des Generators); der PC
+          stellt nur die Anordnung auf Monitorebene bereit. Das Umschalten dauert etwa
+          10–25 Sekunden.
 
       - type: grid
         columns: 2
@@ -52,7 +53,7 @@ views:
         entities:
           - entity: select.windows_aas_display_scene_set
             name: Szene
-          - entity: sensor.windows_aas_display_scene_status
+          - entity: sensor.windows_aas_display_status
             name: Letztes Ergebnis
 
   - title: Windows

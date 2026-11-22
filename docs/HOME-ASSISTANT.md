@@ -6,7 +6,8 @@ System → Display / Sound*:
 - **Audioausgabe / Audioeingabe** — per device: volume slider, mute switch, state,
   format, last update.
 - **Szenen** — a view with one button per display scene (for example *Gaming* = only
-  the TV, *Work* = three monitors), the layout picture and a scene selector; see
+  the TV, *Work* = three monitors), the layout picture and a scene selector. The scenes
+  are defined in Home Assistant, the PC only offers the monitor-level capabilities; see
   [§3](#3-display-scenes).
 - **Bildschirme** — per display: resolution, refresh rate and colour depth (drop-downs),
   position, plus a **layout picture** of all displays drawn from their positions and
@@ -53,10 +54,9 @@ environment.) Output in `deploy/homeassistant/generated/`:
 Re-run it (and copy the files again) whenever audio devices or displays are added or
 removed. `-ScanInterval` (default 5 s) sets how often HA reads each device;
 `-FromJson <file>` generates from a saved `/submodels` response instead of the network
-(`deploy/homeassistant/sample-submodels.json` is such a file, with three displays and two
-scenes; the committed `generated/` files come from it). `-Scene Gaming,Work` names the
-scene buttons while the environment does not publish any scenes yet (default: Gaming,
-Work).
+(`deploy/homeassistant/sample-submodels.json` is such a file, with displays and the
+`Displays` submodel; the committed `generated/` files come from it). `-ScenesFile <file>`
+selects the scene definitions (default: `scenes.json` next to the script, see §3).
 
 ## 2. Install into Home Assistant
 
@@ -91,21 +91,22 @@ requires the Basic credentials above.
 
 ## 3. Display scenes
 
-A scene is a complete arrangement of the displays that Windows applies in one step: which
-displays are on, which is the main display, their order, rotation and size. The AV plugin
-publishes them as the submodel `urn:windows-aas:av:scenes` (`DisplayScenes`):
+The split is deliberate: **Windows-AAS only offers what the displays can do; Home Assistant
+decides what to do with them.** A scene (*Work*, *Gaming*, ...) is a complete arrangement of
+the displays (which are on, which is the main display, order, rotation, size). It is defined
+in Home Assistant's configuration, and the PC applies it as a whole when it is sent.
+
+**What the PC publishes** — the submodel `urn:windows-aas:av:displays` (`Displays`):
 
 | Element | Meaning |
 | --- | --- |
-| `ActiveScene` | the scene the displays show now (empty if the layout matches none); **write a scene name to switch** |
-| `SceneNames` | JSON list of the available scenes |
-| `Layout` | JSON list of all displays: name, active, primary, position, size, rotation |
-| `Status` | result of the last switch (applied, or why not) |
+| `Layout` | read: JSON list of all displays: name, hardware id, `internal` (laptop panel), active, primary, position, size, rotation, and the possible `resolutions` and `refreshRates` |
+| `ApplyLayout` | write: a complete arrangement as JSON (below); applied atomically, the previous layout is restored if Windows rejects it |
+| `Status` | result of the last `ApplyLayout` (applied, or why not) |
 
-The scenes themselves are defined on the PC, in
-`C:\ProgramData\WindowsAAS\data\windows-aas.av\scenes.json` (installed with
-`install.ps1 -ScenesFile`; `deploy/package/scenes.sample.json` in the bundle is the
-template). For the two scenes asked for:
+The single values per display stay in the monitor submodels (`urn:windows-aas:av:monitor:<n>`).
+
+**What Home Assistant defines** — `deploy/homeassistant/scenes.json`, read by the generator:
 
 ```json
 { "scenes": [
@@ -117,24 +118,30 @@ template). For the two scenes asked for:
 ] }
 ```
 
-*Work*: Dell (main display) left, NEC rotated upright in the middle, the laptop panel on
-the right; *Gaming*: only the Samsung TV, everything else is switched off. `match` is a
-part of the monitor name or hardware id; displays are placed in the order listed.
+*Work*: Dell (main display) left, NEC rotated upright in the middle, the laptop panel on the
+right; *Gaming*: only the Samsung TV, every display that is not listed is switched off.
+
+Per display: `match` (part of the monitor name or hardware id, case-insensitive, or
+`@internal` for the laptop panel), `primary`, `orientation` (`landscape`, `portrait`,
+`landscape-flipped`, `portrait-flipped`), `resolution` (`2560x1440`), `refreshRate`, `x` / `y`
+and `optional` (skip it when it is not connected instead of failing). Displays are placed left
+to right in the order listed; per scene `align` (`top`, `center`, `bottom`) aligns displays of
+different heights. Each scene object, minus its `name` and `icon`, is what a button sends as
+`ApplyLayout`.
 
 In Home Assistant:
 
 - **Szenen** view (first tab): one button per scene, the layout picture of the active
-  displays, the last result and a selector (`select.windows_aas_display_scene_set`).
-  The buttons are `button.windows_aas_szene_<name>`, so they can also be used in
-  automations (for example *Gaming* when the console turns on).
-- `sensor.windows_aas_display_scene` shows the active scene
-  (*Benutzerdefiniert* when the layout matches none).
-- The scene list of the selector comes from the AAS (`SceneNames`); the buttons are
-  generated for the scenes known when the script ran, so **re-run it after adding a
-  scene**.
+  displays, the last result and a selector (`select.windows_aas_display_scene_set`). The
+  buttons are `button.windows_aas_szene_<name>`, so they can also be used in automations
+  (for example *Gaming* when the console turns on).
+- `sensor.windows_aas_display_scene` shows which scene the displays are in right now, worked
+  out from the `Layout` (*Benutzerdefiniert* when it matches none), so it also follows changes
+  made on the PC.
+- **After editing `scenes.json` re-run the generator** and copy the files again.
 
-Switching takes the same 10–25 s as the other settings, and the screens flicker while
-Windows rearranges them.
+Switching takes the same 10–25 s as the other settings, and the screens flicker while Windows
+rearranges them.
 
 ## 4. Using it
 
@@ -157,20 +164,21 @@ Verified:
   values, slider/switch/select state, the PATCH URL and body for a write
   (`…/submodels/<id>/submodel-elements/Volume/$value`, body `"0.3"`), and the layout
   picture (3 displays, geometry matches the Windows layout).
-- The scene entities: the scene select (options, state, and `Benutzerdefiniert` /
-  unknown handling), the status sensors and the layout picture drawn from the `Layout`
-  of the scenes submodel (a rotated display is drawn at its rotated size, switched-off
-  displays are left out) render correctly against `sample-submodels.json` in HA's template engine,
-  and the buttons' write targets `ActiveScene`.
+- The scene entities, in HA's template engine against `sample-submodels.json`: the active
+  scene is recognised from the layout (*Work* for Dell + upright NEC + laptop panel, *Gaming*
+  for the TV alone) and falls back to *Benutzerdefiniert* when the NEC is not rotated, another
+  display is on, the main display differs, or nothing is on; the selector options and state;
+  the layout picture (a rotated display is drawn at its rotated size, switched-off displays
+  are left out); and the body a button sends to `ApplyLayout` (a JSON text that decodes back
+  to the scene).
 - The write format is the one the Windows-AAS round trip was tested with on the server
   (a value set in the AAS was applied on the PC, 22 s later).
 
-**Not verified:** switching a scene on the real PC from Home Assistant (the scenes
-feature of the display helper was still being finished when this was written, and the
-live environment does not publish the scenes submodel yet), and the dashboard in a
-running Home Assistant (it was not reachable
-— the `home-assistant` MCP connection is rejected with HTTP 401, and credentials in the
-chat are not used). Card types are the standard `markdown`, `entities` and
+**Not verified:** switching a scene on the real PC from Home Assistant (the `Displays`
+submodel with `ApplyLayout` is being implemented in the display helper work and the live
+environment does not publish it yet), and the dashboard in a running Home Assistant (the instance is reachable, but the
+package can only be placed in its configuration folder by hand, so nothing is deployed
+there yet). Card types are the standard `markdown`, `entities` and
 `picture-entity`.
 
 ## 6. Limitations
@@ -184,8 +192,8 @@ chat are not used). Card types are the standard `markdown`, `entities` and
   `PositionX`, `PositionY` and `Primary` for the layout (they appear with the next
   plugin install, once displays are visible).
 - **Layouts are changed through scenes only.** Moving a single display, enabling/disabling
-  one or choosing the primary display happens by defining a scene; the per-display cards
-  stay read-only for position and `Enabled`.
+  one or choosing the primary display happens by defining a scene (`ApplyLayout`); the
+  per-display cards stay read-only for position and `Enabled`.
 - **No default-device switch.** Windows' "choose where to play sound" is not exposed;
   you can set volume and mute per device.
 - **Entities are per generated device.** Plugging in a new audio device needs the

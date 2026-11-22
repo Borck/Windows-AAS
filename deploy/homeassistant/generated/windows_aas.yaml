@@ -15,6 +15,17 @@ rest_command:
     payload: '"{{ value }}"'
     timeout: 10
 
+# Sends a complete display arrangement (JSON text) to the PC, which applies it as a whole.
+  windows_aas_apply_layout:
+    url: 'https://basyx.borckla.de/submodels/dXJuOndpbmRvd3MtYWFzOmF2OmRpc3BsYXlz/submodel-elements/ApplyLayout/$value'
+    authentication: basic
+    username: !secret basyx_user
+    password: !secret basyx_password
+    method: patch
+    content_type: application/json
+    payload: '{{ layout | tojson }}'
+    timeout: 10
+
 rest:
   - resource: 'https://basyx.borckla.de/submodels/dXJuOndpbmRvd3MtYWFzOmF2OmF1ZGlvOjE'
     authentication: basic
@@ -227,66 +238,110 @@ rest:
         unique_id: 'windows_aas_monitor3_lastupdate'
         value_template: '{{ (value_json.submodelElements | selectattr(''idShort'',''eq'',''LastUpdate'') | first).value }}'
         device_class: timestamp
-  - resource: 'https://basyx.borckla.de/submodels/dXJuOndpbmRvd3MtYWFzOmF2OnNjZW5lcw'
+  - resource: 'https://basyx.borckla.de/submodels/dXJuOndpbmRvd3MtYWFzOmF2OmRpc3BsYXlz'
     authentication: basic
     username: !secret basyx_user
     password: !secret basyx_password
     scan_interval: 5
     timeout: 10
     sensor:
-      - name: 'Windows AAS Display Scene'
-        unique_id: 'windows_aas_display_scene'
+      - name: 'Windows AAS Display State'
+        unique_id: 'windows_aas_display_state'
         icon: mdi:monitor-multiple
-        value_template: '{% set v = (value_json.submodelElements | selectattr(''idShort'',''eq'',''ActiveScene'') | first).value %}{{ v if v else ''Benutzerdefiniert'' }}'
+        value_template: '{% set raw = (value_json.submodelElements | selectattr(''idShort'',''eq'',''Layout'') | first).value %}{{ ((raw | from_json | selectattr(''active'') | list | length) if raw else 0) }}'
         json_attributes:
           - submodelElements
-      - name: 'Windows AAS Display Scene Status'
-        unique_id: 'windows_aas_display_scene_status'
+      - name: 'Windows AAS Display Status'
+        unique_id: 'windows_aas_display_status'
         icon: mdi:information-outline
         value_template: '{{ ((value_json.submodelElements | selectattr(''idShort'',''eq'',''Status'') | first).value or ''Noch keine Szene gewählt'') | truncate(250, true, '''') }}'
 
 template:
+  - sensor:
+      - name: 'Windows AAS Display Scene'
+        unique_id: 'windows_aas_display_scene'
+        icon: mdi:monitor-multiple
+        availability: '{{ states(''sensor.windows_aas_display_state'') not in [''unknown'', ''unavailable''] }}'
+        state: |-
+          {%- set els = state_attr('sensor.windows_aas_display_state', 'submodelElements') or [] -%}
+          {%- set raw = els | selectattr('idShort','eq','Layout') | map(attribute='value') | first | default('') -%}
+          {%- set act = ((raw | from_json) if raw else []) | selectattr('active') | list -%}
+          {%- set scenes = [
+            {'name': 'Gaming', 'd': [{'m': 'samsung', 'i': false, 'p': true, 'o': none, 'opt': false}]},
+            {'name': 'Work', 'd': [{'m': 'dell', 'i': false, 'p': true, 'o': none, 'opt': false}, {'m': 'nec', 'i': false, 'p': false, 'o': 'portrait', 'opt': false}, {'m': '@internal', 'i': true, 'p': false, 'o': none, 'opt': false}]}
+          ] -%}
+          {%- set ns = namespace(found='') -%}
+          {%- for sc in scenes -%}
+            {%- if not ns.found -%}
+              {%- set t = namespace(ok=true, ids=[]) -%}
+              {%- for d in sc.d -%}
+                {%- set hit = namespace(x=none) -%}
+                {%- for x in act -%}
+                  {%- if (d.i and x.internal) or (not d.i and (d.m in (x.name | lower) or d.m in (x.hardwareId | lower))) -%}{%- set hit.x = x -%}{%- endif -%}
+                {%- endfor -%}
+                {%- if hit.x is none -%}
+                  {%- if not d.opt -%}{%- set t.ok = false -%}{%- endif -%}
+                {%- else -%}
+                  {%- set t.ids = t.ids + [hit.x.hardwareId] -%}
+                  {%- if d.p and not hit.x.primary -%}{%- set t.ok = false -%}{%- endif -%}
+                  {%- if d.o == 'portrait' and hit.x.rotation not in [90, 270] -%}{%- set t.ok = false -%}{%- endif -%}
+                  {%- if d.o == 'landscape' and hit.x.rotation not in [0, 180] -%}{%- set t.ok = false -%}{%- endif -%}
+                {%- endif -%}
+              {%- endfor -%}
+              {%- if t.ok and t.ids | length > 0 and (t.ids | unique | list | length) == (act | length) -%}{%- set ns.found = sc.name -%}{%- endif -%}
+            {%- endif -%}
+          {%- endfor -%}
+          {{ ns.found if ns.found else 'Benutzerdefiniert' }}
   - select:
       - name: 'Windows AAS Display Scene Set'
         unique_id: 'windows_aas_display_scene_set'
         icon: mdi:monitor-multiple
-        options: '{% set els = state_attr(''sensor.windows_aas_display_scene'', ''submodelElements'') or [] %}{% set raw = els | selectattr(''idShort'',''eq'',''SceneNames'') | map(attribute=''value'') | first | default('''') %}{% set names = (raw | from_json) if raw else [''Gaming'', ''Work''] %}{{ names }}'
-        state: '{% set els = state_attr(''sensor.windows_aas_display_scene'', ''submodelElements'') or [] %}{% set raw = els | selectattr(''idShort'',''eq'',''SceneNames'') | map(attribute=''value'') | first | default('''') %}{% set names = (raw | from_json) if raw else [''Gaming'', ''Work''] %}{% set a = states(''sensor.windows_aas_display_scene'') %}{{ a if a in names else none }}'
-        availability: '{{ states(''sensor.windows_aas_display_scene'') not in [''unknown'', ''unavailable''] }}'
+        options: '{{ [''Gaming'', ''Work''] }}'
+        state: '{% set a = states(''sensor.windows_aas_display_scene'') %}{{ a if a in [''Gaming'', ''Work''] else none }}'
+        availability: '{{ states(''sensor.windows_aas_display_state'') not in [''unknown'', ''unavailable''] }}'
         select_option:
-          - action: rest_command.windows_aas_set
-            data:
-              submodel: 'dXJuOndpbmRvd3MtYWFzOmF2OnNjZW5lcw'
-              path: 'ActiveScene'
-              value: '{{ option }}'
-          - action: homeassistant.update_entity
-            target:
-              entity_id: sensor.windows_aas_display_scene
+          - choose:
+              - conditions:
+                  - condition: template
+                    value_template: '{{ option == ''Gaming'' }}'
+                sequence:
+                  - action: rest_command.windows_aas_apply_layout
+                    data:
+                      layout: '{"displays":[{"match":"Samsung","primary":true}]}'
+                  - action: homeassistant.update_entity
+                    target:
+                      entity_id: sensor.windows_aas_display_state
+              - conditions:
+                  - condition: template
+                    value_template: '{{ option == ''Work'' }}'
+                sequence:
+                  - action: rest_command.windows_aas_apply_layout
+                    data:
+                      layout: '{"align":"center","displays":[{"match":"Dell","primary":true},{"match":"Nec","orientation":"portrait"},{"match":"@internal"}]}'
+                  - action: homeassistant.update_entity
+                    target:
+                      entity_id: sensor.windows_aas_display_state
   - button:
       - name: 'Windows AAS Szene Gaming'
         unique_id: 'windows_aas_scene_gaming'
         icon: mdi:gamepad-variant
         press:
-          - action: rest_command.windows_aas_set
+          - action: rest_command.windows_aas_apply_layout
             data:
-              submodel: 'dXJuOndpbmRvd3MtYWFzOmF2OnNjZW5lcw'
-              path: 'ActiveScene'
-              value: 'Gaming'
+              layout: '{"displays":[{"match":"Samsung","primary":true}]}'
           - action: homeassistant.update_entity
             target:
-              entity_id: sensor.windows_aas_display_scene
+              entity_id: sensor.windows_aas_display_state
       - name: 'Windows AAS Szene Work'
         unique_id: 'windows_aas_scene_work'
         icon: mdi:briefcase
         press:
-          - action: rest_command.windows_aas_set
+          - action: rest_command.windows_aas_apply_layout
             data:
-              submodel: 'dXJuOndpbmRvd3MtYWFzOmF2OnNjZW5lcw'
-              path: 'ActiveScene'
-              value: 'Work'
+              layout: '{"align":"center","displays":[{"match":"Dell","primary":true},{"match":"Nec","orientation":"portrait"},{"match":"@internal"}]}'
           - action: homeassistant.update_entity
             target:
-              entity_id: sensor.windows_aas_display_scene
+              entity_id: sensor.windows_aas_display_state
   - number:
       - name: 'Windows AAS Render1 Volume Set'
         unique_id: 'windows_aas_render1_volume_set'
@@ -624,10 +679,10 @@ template:
   - sensor:
       - name: 'Windows AAS Display Layout'
         unique_id: 'windows_aas_display_layout'
-        state: '{{ (((state_attr(''sensor.windows_aas_display_scene'', ''submodelElements'') or []) | selectattr(''idShort'',''eq'',''Layout'') | map(attribute=''value'') | first | default(''[]'')) | from_json | selectattr(''active'') | list | length) }} Bildschirme'
+        state: '{{ (((state_attr(''sensor.windows_aas_display_state'', ''submodelElements'') or []) | selectattr(''idShort'',''eq'',''Layout'') | map(attribute=''value'') | first | default(''[]'')) | from_json | selectattr(''active'') | list | length) }} Bildschirme'
         icon: mdi:monitor-multiple
         picture: |-
-          {%- set els = state_attr('sensor.windows_aas_display_scene', 'submodelElements') or [] -%}
+          {%- set els = state_attr('sensor.windows_aas_display_state', 'submodelElements') or [] -%}
           {%- set raw = els | selectattr('idShort','eq','Layout') | map(attribute='value') | first | default('') -%}
           {%- set mons = ((raw | from_json) if raw else []) | selectattr('active') | list -%}
           {%- set ns = namespace(x0=0, y0=0, x1=1, y1=1) -%}

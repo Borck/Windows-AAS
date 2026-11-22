@@ -1,0 +1,19 @@
+{
+  "scenes": [
+    {
+      "name": "Gaming",
+      "displays": [
+        { "match": "Samsung", "primary": true }
+      ]
+    },
+    {
+      "name": "Work",
+      "align": "center",
+      "displays": [
+        { "match": "Dell", "primary": true },
+        { "match": "Nec", "orientation": "portrait" },
+        { "match": "@internal" }
+      ]
+    }
+  ]
+}
