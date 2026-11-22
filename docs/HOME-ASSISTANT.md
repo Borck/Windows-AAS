@@ -53,6 +53,14 @@ environment.) Output in `deploy/homeassistant/generated/`:
 
 Re-run it (and copy the files again) whenever audio devices or displays are added or
 removed. `-ScanInterval` (default 5 s) sets how often HA reads each device;
+`-WakeOnLanMac aa:bb:cc:dd:ee:ff` adds a **PC starten (Wake-on-LAN)** button to the
+*Szenen* view. The button entity comes from Home Assistant's own *Wake on LAN*
+integration, which you add once (Settings → Devices & services → Add integration →
+Wake on LAN, with the same MAC; broadcast address of the LAN, e.g. `192.168.2.255`);
+the generator only references `button.wake_on_lan_<mac>`. Use the MAC of the adapter
+that has *Wake on Magic Packet* enabled in its driver (and Wake-on-LAN in the BIOS) and
+whose cable is plugged in. A USB/dock adapter usually cannot wake a switched-off PC.
+
 `-FromJson <file>` generates from a saved `/submodels` response instead of the network
 (`deploy/homeassistant/sample-submodels.json` is such a file, with displays and the
 `Displays` submodel; the committed `generated/` files come from it). `-ScenesFile <file>`
@@ -177,11 +185,21 @@ Verified:
 - The write format is the one the Windows-AAS round trip was tested with on the server
   (a value set in the AAS was applied on the PC, 22 s later).
 
-**Not verified:** switching a scene on the real PC from Home Assistant (the `Displays`
-submodel with `ApplyLayout` is implemented on the branch `claude/quirky-galileo-381be3`, but it is not installed and the live environment does not publish it yet), and the dashboard in a running Home Assistant (the instance is reachable, but the
-package can only be placed in its configuration folder by hand, so nothing is deployed
-there yet). Card types are the standard `markdown`, `entities` and
-`picture-entity`.
+**Deployed and checked on the real Home Assistant** (Container install, 2026.11): the
+package was generated against the live environment (5 playback/capture devices each, 3
+monitors, 2 scenes) and placed in `packages/`, the dashboard was created as a normal
+(storage) dashboard. After a restart the audio and monitor entities show the live values,
+the layout picture shows the three active displays and the active scene is recognised as
+*Work*. Template entities came up as `unknown` after the restart and filled after a
+*template reload* (`template.reload`).
+
+**Not working yet:** pressing the *Gaming* button reaches the PC but does not change the
+layout, and `Status` of the `Displays` submodel stays empty (no error, no confirmation).
+The cause is not known; it needs the service log on the PC (administrators only).
+
+Card types are the standard `button`, `grid`, `markdown` and `entities`. The layout picture
+is embedded by a `markdown` card (`<img src="...entity_picture...">`): a `picture-entity`
+card showed *No image source configured* for the sensor's data-URI picture.
 
 ## 6. Limitations
 

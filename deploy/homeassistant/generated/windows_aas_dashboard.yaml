@@ -42,10 +42,22 @@ views:
               target:
                 entity_id: button.windows_aas_szene_work
 
-      - type: picture-entity
-        entity: sensor.windows_aas_display_layout
-        show_name: false
-        show_state: true
+      - type: button
+        entity: button.wake_on_lan_98_bb_1e_1f_56_6a
+        name: PC starten (Wake-on-LAN)
+        icon: mdi:power
+        show_state: false
+        tap_action:
+          action: perform-action
+          perform_action: button.press
+          target:
+            entity_id: button.wake_on_lan_98_bb_1e_1f_56_6a
+
+      - type: markdown
+        content: |
+          <img src="{{ state_attr('sensor.windows_aas_display_layout', 'entity_picture') }}" style="width:100%">
+
+          {{ states('sensor.windows_aas_display_layout') }}
 
       - type: entities
         title: Szene wählen
@@ -70,10 +82,11 @@ views:
         title: Bildschirme
         content: Anordnung der Bildschirme (Hauptbildschirm heller).
 
-      - type: picture-entity
-        entity: sensor.windows_aas_display_layout
-        show_name: false
-        show_state: true
+      - type: markdown
+        content: |
+          <img src="{{ state_attr('sensor.windows_aas_display_layout', 'entity_picture') }}" style="width:100%">
+
+          {{ states('sensor.windows_aas_display_layout') }}
 
       - type: entities
         title: 'Bildschirm 1 (\\.\DISPLAY1)'
