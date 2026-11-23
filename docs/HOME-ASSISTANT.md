@@ -48,7 +48,7 @@ environment.) Output in `deploy/homeassistant/generated/`:
 
 | File | Goes to | Contains |
 | --- | --- | --- |
-| `windows_aas.yaml` | `<HA config>/packages/` | `rest_command` (one generic write), `rest` sensors (one request per device), template number/switch/select entities, the scene select and scene buttons, the layout picture sensor |
+| `windows_aas.yaml` | `<HA config>/packages/` | `rest_command` (generic write, apply layout, set default audio output), `rest` sensors (one request per device), one `script` per scene, template number/switch/select entities, the scene select and scene buttons, the layout picture sensor |
 | `windows_aas_dashboard.yaml` | `<HA config>/dashboards/` | the dashboard: view *Szenen* and view *Windows* (audio, displays) |
 
 Re-run it (and copy the files again) whenever audio devices or displays are added or
@@ -132,13 +132,48 @@ takes 10–40 s. Details: [PACKAGE-INSTALL.md §13.1](PACKAGE-INSTALL.md).
 *Work*: Dell (main display) left, NEC rotated upright in the middle, the laptop panel on the
 right; *Gaming*: only the Samsung TV, every display that is not listed is switched off.
 
+Besides the layout, a scene can run other Home Assistant actions and pick the audio output
+(this is what *Gaming* and *Work* in `deploy/homeassistant/scenes.json` do):
+
+| Key | Meaning |
+| --- | --- |
+| `before` | list of HA actions (the usual action objects, as in a script) run first, for example switching on the monitor power plug or the TV, or sending `KEY_HDMI1` to it |
+| `audioOutput` | text; part of the name of the audio output to make the Windows default after the layout was applied (sent to the `SetDefaultOutput` element, see below) |
+| `after` | list of HA actions run last, for example switching the monitor power plug off |
+
+For every scene the generator writes one script, `script.windows_aas_szene_<name>` (mode
+`restart`; the buttons and the selector call it). It runs: `before`; waits (at most 1 min) until
+all non-optional displays of the scene are connected (the PC reports them in `Layout`, also
+switched-off ones); sends `ApplyLayout`; waits (at most 2 min) until `sensor.windows_aas_display_scene`
+shows the scene (Windows applies it 10–40 s later); sets the audio output; runs `after`. If a
+display does not show up or the layout is not taken over the script stops with a timeout and
+`after` does not run, so the monitor power is never switched off on a failed switch. The audio step
+may fail without stopping the script (`continue_on_error`).
+
+In the reference setup: *Gaming* switches the Samsung TV on, selects its HDMI 1 input with the
+remote key `KEY_HDMI1` (`remote.send_command`; the key has not been tried on this TV yet),
+applies the TV-only layout, makes *Samsung* the audio output and then switches the shared
+monitor power plug (`switch.stromschalter_monitore`) off. *Work* switches the plug on first,
+applies the three-monitor layout and makes *KT USB* the audio output. The existing automation
+*Monitore steuern* only follows the laptop's LAN link and does not conflict with this.
+
+**Audio output (`SetDefaultOutput`)** — the submodel `urn:windows-aas:av:audiorouting` has
+`Outputs` (read: JSON list of the playback devices with `name`, `id`, `default`, `state`),
+`SetDefaultOutput` (write: text), `Status` and `LastUpdate`. The generated
+`rest_command.windows_aas_set_default_output` writes the match text (a JSON string) to
+`SetDefaultOutput`; the PC makes the single active output whose name contains the text the Windows
+default. If the text matches no output or several, the PC refuses; the script reports the audio step
+as failed and carries on (`continue_on_error`). The Samsung TV's audio output only exists while
+the TV is the active display. Note that a write can be rejected without `Status` showing it (see
+§5).
+
 Per display: `match` (part of the monitor name or hardware id, case-insensitive, or
 `@internal` for the laptop panel), `primary`, `orientation` (`landscape`, `portrait`,
 `landscape-flipped`, `portrait-flipped`), `resolution` (`2560x1440`, as listed in `resolutions`, i.e. landscape; the PC turns it to fit the orientation), `refreshRate`, `x` / `y`
 and `optional` (skip it when it is not connected instead of failing). Displays are placed left
 to right in the order listed; per scene `align` (`top`, `center`, `bottom`) aligns displays of
-different heights. Each scene object, minus its `name` and `icon`, is what a button sends as
-`ApplyLayout`.
+different heights. Each scene object, minus its `name`, `icon`, `before`, `after` and `audioOutput`, is what the
+scene script sends as `ApplyLayout`.
 
 In Home Assistant:
 
@@ -193,9 +228,19 @@ the layout picture shows the three active displays and the active scene is recog
 *Work*. Template entities came up as `unknown` after the restart and filled after a
 *template reload* (`template.reload`).
 
-**Not working yet:** pressing the *Gaming* button reaches the PC but does not change the
-layout, and `Status` of the `Displays` submodel stays empty (no error, no confirmation).
-The cause is not known; it needs the service log on the PC (administrators only).
+The scene scripts (`before` / `after` / `audioOutput`, §3) were added the same way (the new
+`rest_command` and the two scripts are loaded by `rest_command.reload`, `script.reload` and
+`template.reload`, no restart needed), pass `check_config`, and the entities
+`script.windows_aas_szene_gaming` / `_work` exist. The scenes were **not run** with the new
+scripts: switching them changes the real monitors, the TV and the audio output.
+
+**Known limitation:** `Status` of the `Displays` submodel stays empty on the installed bundle,
+also when the PC rejects a layout, so it is not a reliable result. The write path itself works:
+a deliberately invalid `ApplyLayout` (`{"displays":[]}`) was answered with HTTP 204 and the
+service log showed the expected rejection. The scene scripts therefore do not use `Status`; they
+wait for the layout to show up in `Layout` (`sensor.windows_aas_display_scene`) and time out
+otherwise. An earlier *Gaming* press (before the scripts) changed nothing on the PC and the
+cause is not known; whether *Gaming* works end to end with the scripts is not yet checked.
 
 Card types are the standard `button`, `grid`, `markdown` and `entities`. The layout picture
 is embedded by a `markdown` card (`<img src="...entity_picture...">`): a `picture-entity`
@@ -214,7 +259,8 @@ card showed *No image source configured* for the sensor's data-URI picture.
 - **Layouts are changed through scenes only.** Moving a single display, enabling/disabling
   one or choosing the primary display happens by defining a scene (`ApplyLayout`); the
   per-display cards stay read-only for position and `Enabled`.
-- **No default-device switch.** Windows' "choose where to play sound" is not exposed;
-  you can set volume and mute per device.
+- **The default output is set by scenes only.** Windows' "choose where to play sound" is sent to
+  `urn:windows-aas:av:audiorouting` by the scene scripts (§3); there is no selector for it on
+  the dashboard. Volume and mute are per device.
 - **Entities are per generated device.** Plugging in a new audio device needs the
   generator to be re-run.

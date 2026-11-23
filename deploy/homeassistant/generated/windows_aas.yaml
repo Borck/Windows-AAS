@@ -26,6 +26,18 @@ rest_command:
     payload: '{{ layout | tojson }}'
     timeout: 10
 
+# Makes one playback device the Windows default output (urn:windows-aas:av:audiorouting).
+# The PC picks the device whose name contains the text, once it is there.
+  windows_aas_set_default_output:
+    url: 'https://basyx.borckla.de/submodels/dXJuOndpbmRvd3MtYWFzOmF2OmF1ZGlvcm91dGluZw/submodel-elements/SetDefaultOutput/$value'
+    authentication: basic
+    username: !secret basyx_user
+    password: !secret basyx_password
+    method: patch
+    content_type: application/json
+    payload: '"{{ match }}"'
+    timeout: 10
+
 rest:
   - resource: 'https://basyx.borckla.de/submodels/dXJuOndpbmRvd3MtYWFzOmF2OmF1ZGlvOjE'
     authentication: basic
@@ -256,6 +268,89 @@ rest:
         icon: mdi:information-outline
         value_template: '{{ ((value_json.submodelElements | selectattr(''idShort'',''eq'',''Status'') | first).value or ''Noch keine Szene gewählt'') | truncate(250, true, '''') }}'
 
+script:
+  windows_aas_szene_gaming:
+    alias: 'Windows AAS Szene Gaming'
+    icon: mdi:gamepad-variant
+    mode: restart
+    sequence:
+      - {"action":"media_player.turn_on","target":{"entity_id":"media_player.samsung_6_office_ue43mu6179"}}
+      - {"wait_template":"{{ is_state('media_player.samsung_6_office_ue43mu6179', 'on') }}","timeout":"00:00:40","continue_on_timeout":false}
+      - {"action":"remote.send_command","target":{"entity_id":"remote.samsung_6_office_ue43mu6179"},"data":{"command":"KEY_HDMI1"}}
+      - {"delay":"00:00:06"}
+      - alias: 'Bildschirme der Szene sind angeschlossen'
+        wait_template: |-
+          {%- set raw = (state_attr('sensor.windows_aas_display_state', 'submodelElements') or []) | selectattr('idShort','eq','Layout') | map(attribute='value') | first | default('') -%}
+          {%- set all = (raw | from_json) if raw else [] -%}
+          {%- set need = [{'m': 'samsung', 'i': false}] -%}
+          {%- set ns = namespace(ok=true) -%}
+          {%- for d in need -%}
+            {%- set h = namespace(f=false) -%}
+            {%- for x in all -%}
+              {%- if (d.i and x.internal) or (not d.i and (d.m in (x.name | lower) or d.m in (x.hardwareId | lower))) -%}{%- set h.f = true -%}{%- endif -%}
+            {%- endfor -%}
+            {%- if not h.f -%}{%- set ns.ok = false -%}{%- endif -%}
+          {%- endfor -%}
+          {{ ns.ok }}
+        timeout: '00:01:00'
+        continue_on_timeout: false
+      - alias: 'Anordnung senden'
+        action: rest_command.windows_aas_apply_layout
+        data:
+          layout: '{"displays":[{"match":"Samsung","primary":true}]}'
+      - action: homeassistant.update_entity
+        target:
+          entity_id: sensor.windows_aas_display_state
+      - alias: 'Warten, bis Windows die Anordnung übernommen hat'
+        wait_template: '{{ is_state(''sensor.windows_aas_display_scene'', ''Gaming'') }}'
+        timeout: '00:02:00'
+        continue_on_timeout: false
+      - alias: 'Audioausgabe umschalten'
+        action: rest_command.windows_aas_set_default_output
+        continue_on_error: true
+        data:
+          match: 'Samsung'
+      - {"action":"switch.turn_off","target":{"entity_id":"switch.stromschalter_monitore"}}
+
+  windows_aas_szene_work:
+    alias: 'Windows AAS Szene Work'
+    icon: mdi:briefcase
+    mode: restart
+    sequence:
+      - {"action":"switch.turn_on","target":{"entity_id":"switch.stromschalter_monitore"}}
+      - alias: 'Bildschirme der Szene sind angeschlossen'
+        wait_template: |-
+          {%- set raw = (state_attr('sensor.windows_aas_display_state', 'submodelElements') or []) | selectattr('idShort','eq','Layout') | map(attribute='value') | first | default('') -%}
+          {%- set all = (raw | from_json) if raw else [] -%}
+          {%- set need = [{'m': 'dell', 'i': false}, {'m': 'nec', 'i': false}, {'m': '@internal', 'i': true}] -%}
+          {%- set ns = namespace(ok=true) -%}
+          {%- for d in need -%}
+            {%- set h = namespace(f=false) -%}
+            {%- for x in all -%}
+              {%- if (d.i and x.internal) or (not d.i and (d.m in (x.name | lower) or d.m in (x.hardwareId | lower))) -%}{%- set h.f = true -%}{%- endif -%}
+            {%- endfor -%}
+            {%- if not h.f -%}{%- set ns.ok = false -%}{%- endif -%}
+          {%- endfor -%}
+          {{ ns.ok }}
+        timeout: '00:01:00'
+        continue_on_timeout: false
+      - alias: 'Anordnung senden'
+        action: rest_command.windows_aas_apply_layout
+        data:
+          layout: '{"align":"center","displays":[{"match":"Dell","primary":true},{"match":"Nec","orientation":"portrait"},{"match":"@internal"}]}'
+      - action: homeassistant.update_entity
+        target:
+          entity_id: sensor.windows_aas_display_state
+      - alias: 'Warten, bis Windows die Anordnung übernommen hat'
+        wait_template: '{{ is_state(''sensor.windows_aas_display_scene'', ''Work'') }}'
+        timeout: '00:02:00'
+        continue_on_timeout: false
+      - alias: 'Audioausgabe umschalten'
+        action: rest_command.windows_aas_set_default_output
+        continue_on_error: true
+        data:
+          match: 'KT USB'
+
 template:
   - sensor:
       - name: 'Windows AAS Display Scene'
@@ -305,43 +400,31 @@ template:
                   - condition: template
                     value_template: '{{ option == ''Gaming'' }}'
                 sequence:
-                  - action: rest_command.windows_aas_apply_layout
-                    data:
-                      layout: '{"displays":[{"match":"Samsung","primary":true}]}'
-                  - action: homeassistant.update_entity
+                  - action: script.turn_on
                     target:
-                      entity_id: sensor.windows_aas_display_state
+                      entity_id: script.windows_aas_szene_gaming
               - conditions:
                   - condition: template
                     value_template: '{{ option == ''Work'' }}'
                 sequence:
-                  - action: rest_command.windows_aas_apply_layout
-                    data:
-                      layout: '{"align":"center","displays":[{"match":"Dell","primary":true},{"match":"Nec","orientation":"portrait"},{"match":"@internal"}]}'
-                  - action: homeassistant.update_entity
+                  - action: script.turn_on
                     target:
-                      entity_id: sensor.windows_aas_display_state
+                      entity_id: script.windows_aas_szene_work
   - button:
       - name: 'Windows AAS Szene Gaming'
         unique_id: 'windows_aas_scene_gaming'
         icon: mdi:gamepad-variant
         press:
-          - action: rest_command.windows_aas_apply_layout
-            data:
-              layout: '{"displays":[{"match":"Samsung","primary":true}]}'
-          - action: homeassistant.update_entity
+          - action: script.turn_on
             target:
-              entity_id: sensor.windows_aas_display_state
+              entity_id: script.windows_aas_szene_gaming
       - name: 'Windows AAS Szene Work'
         unique_id: 'windows_aas_scene_work'
         icon: mdi:briefcase
         press:
-          - action: rest_command.windows_aas_apply_layout
-            data:
-              layout: '{"align":"center","displays":[{"match":"Dell","primary":true},{"match":"Nec","orientation":"portrait"},{"match":"@internal"}]}'
-          - action: homeassistant.update_entity
+          - action: script.turn_on
             target:
-              entity_id: sensor.windows_aas_display_state
+              entity_id: script.windows_aas_szene_work
   - number:
       - name: 'Windows AAS Render1 Volume Set'
         unique_id: 'windows_aas_render1_volume_set'

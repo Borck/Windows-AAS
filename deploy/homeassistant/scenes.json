@@ -4,6 +4,16 @@
       "name": "Gaming",
       "displays": [
         { "match": "Samsung", "primary": true }
+      ],
+      "before": [
+        { "action": "media_player.turn_on", "target": { "entity_id": "media_player.samsung_6_office_ue43mu6179" } },
+        { "wait_template": "{{ is_state('media_player.samsung_6_office_ue43mu6179', 'on') }}", "timeout": "00:00:40", "continue_on_timeout": false },
+        { "action": "remote.send_command", "target": { "entity_id": "remote.samsung_6_office_ue43mu6179" }, "data": { "command": "KEY_HDMI1" } },
+        { "delay": "00:00:06" }
+      ],
+      "audioOutput": "Samsung",
+      "after": [
+        { "action": "switch.turn_off", "target": { "entity_id": "switch.stromschalter_monitore" } }
       ]
     },
     {
@@ -13,7 +23,11 @@
         { "match": "Dell", "primary": true },
         { "match": "Nec", "orientation": "portrait" },
         { "match": "@internal" }
-      ]
+      ],
+      "before": [
+        { "action": "switch.turn_on", "target": { "entity_id": "switch.stromschalter_monitore" } }
+      ],
+      "audioOutput": "KT USB"
     }
   ]
 }

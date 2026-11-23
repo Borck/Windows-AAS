@@ -30,6 +30,11 @@
   The display scenes (Work, Gaming, ...) as JSON, see scenes.json next to this script.
   Scenes live in Home Assistant: each button sends its arrangement to the PC, which
   only offers the display capabilities (urn:windows-aas:av:displays).
+  Besides "displays" (and "align") a scene may have "before" and "after" (lists of Home
+  Assistant actions, run before the arrangement is sent / after Windows has applied it)
+  and "audioOutput" (part of the playback device's name that becomes the Windows default
+  output, urn:windows-aas:av:audiorouting). Each scene becomes the script
+  script.windows_aas_szene_<name>, started by its button and by the selector.
 .PARAMETER WakeOnLanMac
   MAC address of the PC's network adapter (aa:bb:cc:dd:ee:ff). Adds a "PC starten" button
   to the Szenen view. The button entity is created by Home Assistant's own Wake on LAN
@@ -148,7 +153,17 @@ foreach ($def in $sceneDefs) {
   $apply.displays = $disp
   $json = ConvertTo-Json $apply -Depth 6 -Compress
   if ($json -match '\{\{|\{%|\{#') { throw "Scene '$($def.name)' contains a template marker." }
-  $scenes += [pscustomobject]@{ Name = [string]$def.name; Def = $def; Json = $json; Icon = Get-SceneIcon $def }
+  foreach ($key in 'before', 'after') {
+    foreach ($act in @($def.$key | Where-Object { $null -ne $_ })) {
+      if ($act -isnot [pscustomobject]) { throw "Scene '$($def.name)': every entry of '$key' must be a Home Assistant action object." }
+    }
+  }
+  if ($def.audioOutput -and ([string]$def.audioOutput -match '\{\{|\{%|\{#|"')) { throw "Scene '$($def.name)': audioOutput must be plain text." }
+  $scenes += [pscustomobject]@{
+    Name = [string]$def.name; Def = $def; Json = $json; Icon = Get-SceneIcon $def
+    Before = @($def.before | Where-Object { $null -ne $_ }); After = @($def.after | Where-Object { $null -ne $_ })
+    Audio = [string]$def.audioOutput
+  }
 }
 
 Write-Host "Found $($render.Count) output, $($capture.Count) input device(s), $($monitors.Count) monitor(s), $($scenes.Count) scene(s)$(if (-not $displaysSm) { ' (displays submodel not published yet)' })."
@@ -216,6 +231,16 @@ Add "    content_type: application/json"
 Add "    payload: $(Q '{{ layout | tojson }}')"
 Add "    timeout: 10"
 Add ""
+Add "# Makes one playback device the Windows default output (urn:windows-aas:av:audiorouting)."
+Add "# The PC picks the device whose name contains the text, once it is there."
+Add "  windows_aas_set_default_output:"
+Add "    url: $(Q "$EnvironmentUrl/submodels/$(ConvertTo-Base64Url 'urn:windows-aas:av:audiorouting')/submodel-elements/SetDefaultOutput/`$value")"
+foreach ($l in (Get-AuthLines 4)) { Add $l }
+Add "    method: patch"
+Add "    content_type: application/json"
+Add "    payload: $(Q '"{{ match }}"')"
+Add "    timeout: 10"
+Add ""
 
 Add "rest:"
 foreach ($d in $audio) { Add-RestSensors $d @("Volume", "Muted", "State", "LastUpdate") -WithFormat }
@@ -259,16 +284,84 @@ function Get-SceneLiteral($scene) {
   "{'name': $(J $scene.Name), 'd': [" + ($items -join ", ") + "]}"
 }
 
-# Applies one scene: the same call from the button and from the selector.
-function Add-ApplyCall($scene, [int] $indent) {
-  $pad = " " * $indent
-  Add "$pad- action: rest_command.windows_aas_apply_layout"
-  Add "$pad  data:"
-  Add "$pad    layout: $(Q $scene.Json)"
-  Add "$pad- action: homeassistant.update_entity"
-  Add "$pad  target:"
-  Add "$pad    entity_id: sensor.windows_aas_display_state"
+# One Home Assistant action taken from scenes.json, as a flow-style (JSON) YAML item.
+function Add-ActionItem($action, [int] $indent) {
+  $json = ConvertTo-Json $action -Depth 10 -Compress
+  # Windows PowerShell 5.1 escapes these characters, PowerShell 7 does not; keep both the same.
+  foreach ($pair in @(@('0027', "'"), @('003c', '<'), @('003e', '>'), @('0026', '&'))) {
+    $json = $json.Replace('\u' + $pair[0], $pair[1]).Replace('\u' + $pair[0].ToUpperInvariant(), $pair[1])
+  }
+  Add "$((' ' * $indent))- $json"
 }
+
+# Jinja: true when every required (non-optional) display of the scene is connected.
+function Get-PresentTemplate($scene) {
+  $need = @($scene.Def.displays | Where-Object { -not $_.optional } | ForEach-Object {
+    $internal = [string]$_.match -ieq "@internal"
+    "{'m': $(J ([string]$_.match).ToLowerInvariant()), 'i': $($internal.ToString().ToLowerInvariant())}"
+  })
+  @"
+{%- set raw = ($displayElements) | selectattr('idShort','eq','Layout') | map(attribute='value') | first | default('') -%}
+{%- set all = (raw | from_json) if raw else [] -%}
+{%- set need = [$($need -join ', ')] -%}
+{%- set ns = namespace(ok=true) -%}
+{%- for d in need -%}
+  {%- set h = namespace(f=false) -%}
+  {%- for x in all -%}
+    {%- if (d.i and x.internal) or (not d.i and (d.m in (x.name | lower) or d.m in (x.hardwareId | lower))) -%}{%- set h.f = true -%}{%- endif -%}
+  {%- endfor -%}
+  {%- if not h.f -%}{%- set ns.ok = false -%}{%- endif -%}
+{%- endfor -%}
+{{ ns.ok }}
+"@
+}
+
+# One scene as a script: what comes before, the arrangement itself, then audio and what
+# comes after. The same script runs from the button and from the selector.
+function Add-SceneScript($scene, [int] $index) {
+  $slug = Get-SceneSlug $scene.Name $index
+  Add "  windows_aas_szene_${slug}:"
+  Add "    alias: $(Q "Windows AAS Szene $($scene.Name)")"
+  Add "    icon: $($scene.Icon)"
+  Add "    mode: restart"
+  Add "    sequence:"
+  foreach ($act in $scene.Before) { Add-ActionItem $act 6 }
+  Add "      - alias: 'Bildschirme der Szene sind angeschlossen'"
+  Add "        wait_template: |-"
+  foreach ($line in ((Get-PresentTemplate $scene) -split "`r?`n")) { if ($line) { Add "          $line" } }
+  Add "        timeout: '00:01:00'"
+  Add "        continue_on_timeout: false"
+  Add "      - alias: 'Anordnung senden'"
+  Add "        action: rest_command.windows_aas_apply_layout"
+  Add "        data:"
+  Add "          layout: $(Q $scene.Json)"
+  Add "      - action: homeassistant.update_entity"
+  Add "        target:"
+  Add "          entity_id: sensor.windows_aas_display_state"
+  Add "      - alias: 'Warten, bis Windows die Anordnung übernommen hat'"
+  Add "        wait_template: $(Q "{{ is_state('sensor.windows_aas_display_scene', $(J $scene.Name)) }}")"
+  Add "        timeout: '00:02:00'"
+  Add "        continue_on_timeout: false"
+  if ($scene.Audio) {
+    Add "      - alias: 'Audioausgabe umschalten'"
+    Add "        action: rest_command.windows_aas_set_default_output"
+    Add "        continue_on_error: true"
+    Add "        data:"
+    Add "          match: $(Q $scene.Audio)"
+  }
+  foreach ($act in $scene.After) { Add-ActionItem $act 6 }
+}
+
+# Applies one scene: the same call from the button and from the selector.
+function Add-ApplyCall($scene, [int] $indent, [int] $index) {
+  $pad = " " * $indent
+  Add "$pad- action: script.turn_on"
+  Add "$pad  target:"
+  Add "$pad    entity_id: script.windows_aas_szene_$(Get-SceneSlug $scene.Name $index)"
+}
+
+Add "script:"
+for ($i = 0; $i -lt $scenes.Count; $i++) { Add-SceneScript $scenes[$i] ($i + 1); Add "" }
 
 $sceneOptions = "[" + (($scenes | ForEach-Object { Q $_.Name }) -join ", ") + "]"
 
@@ -319,12 +412,13 @@ Add "        state: $(Q "{% set a = states('sensor.windows_aas_display_scene') %
 Add "        availability: $(Q "{{ states('sensor.windows_aas_display_state') not in ['unknown', 'unavailable'] }}")"
 Add "        select_option:"
 Add "          - choose:"
-foreach ($sc in $scenes) {
+for ($i = 0; $i -lt $scenes.Count; $i++) {
+  $sc = $scenes[$i]
   Add "              - conditions:"
   Add "                  - condition: template"
   Add "                    value_template: $(Q "{{ option == $(J $sc.Name) }}")"
   Add "                sequence:"
-  Add-ApplyCall $sc 18
+  Add-ApplyCall $sc 18 ($i + 1)
 }
 Add "  - button:"
 for ($i = 0; $i -lt $scenes.Count; $i++) {
@@ -332,7 +426,7 @@ for ($i = 0; $i -lt $scenes.Count; $i++) {
   Add "        unique_id: $(Q "windows_aas_scene_$(Get-SceneSlug $scenes[$i].Name ($i + 1))")"
   Add "        icon: $($scenes[$i].Icon)"
   Add "        press:"
-  Add-ApplyCall $scenes[$i] 10
+  Add-ApplyCall $scenes[$i] 10 ($i + 1)
 }
 if ($audio.Count -gt 0) {
   Add "  - number:"
