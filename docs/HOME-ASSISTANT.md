@@ -150,8 +150,8 @@ display does not show up or the layout is not taken over the script stops with a
 `after` does not run, so the monitor power is never switched off on a failed switch. The audio step
 may fail without stopping the script (`continue_on_error`).
 
-In the reference setup: *Gaming* switches the Samsung TV on (only when it is off: for a TV that is
-already on, `media_player.turn_on` is refused as unsupported and would abort the script), selects its HDMI 1 input with the
+In the reference setup: *Gaming* switches the Samsung TV on with a Wake-on-LAN packet to its MAC (only when it
+is off; the Samsung integration offers no `turn_on` here, also not for a TV that is off), selects its HDMI 1 input with the
 remote key `KEY_HDMI1` (`remote.send_command`; the key has not been tried on this TV yet),
 applies the TV-only layout, makes *Samsung* the audio output and then switches the shared
 monitor power plug (`switch.stromschalter_monitore`) off. *Work* switches the plug on first,
@@ -234,6 +234,13 @@ The scene scripts (`before` / `after` / `audioOutput`, §3) were added the same 
 `template.reload`, no restart needed), pass `check_config`, and the entities
 `script.windows_aas_szene_gaming` / `_work` exist. The scenes were **not run** with the new
 scripts: switching them changes the real monitors, the TV and the audio output.
+
+**Scene switching tested (2026-11-26, Windows-AAS build with the plugin logging fix):** *Gaming*
+from *Work*: the TV was woken by Wake-on-LAN, `KEY_HDMI1` sent, the layout applied by the PC about 25 s
+after the button, the monitor power plug switched off. *Work* from *Gaming*: plug on, three displays
+on after about 30 s, default audio output *Kopfhörer (KT USB Audio)* set. The audio step of *Gaming*
+did not switch: the PC had no active output whose name contains *Samsung* (the TV's HDMI audio
+endpoint did not show up), the script continued and finished.
 
 **Known limitation:** `Status` of the `Displays` submodel stays empty on the installed bundle,
 also when the PC rejects a layout, so it is not a reliable result. The write path itself works:
