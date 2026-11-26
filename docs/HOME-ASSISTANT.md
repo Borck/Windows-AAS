@@ -154,7 +154,9 @@ In the reference setup: *Gaming* switches the Samsung TV on with a Wake-on-LAN p
 is off; the Samsung integration offers no `turn_on` here, also not for a TV that is off), selects its HDMI 1 input with the
 remote key `KEY_HDMI1` (`remote.send_command`; the key has not been tried on this TV yet),
 applies the TV-only layout, makes *Samsung* the audio output and then switches the shared
-monitor power plug (`switch.stromschalter_monitore`) off. *Work* switches the plug on first,
+monitor power plug (`switch.stromschalter_monitore`) off. *Work* switches the plug on first, waits 15 s so the monitors can finish starting up (after
+the first test the Dell showed a distorted picture, probably because the layout was applied while it was
+still bringing up its link; whether the pause cures it is not yet checked),
 applies the three-monitor layout and makes *KT USB* the audio output. The existing automation
 *Monitore steuern* only follows the laptop's LAN link and does not conflict with this.
 

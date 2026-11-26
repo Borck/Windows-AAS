@@ -318,6 +318,7 @@ script:
     mode: restart
     sequence:
       - {"action":"switch.turn_on","target":{"entity_id":"switch.stromschalter_monitore"}}
+      - {"delay":"00:00:15"}
       - alias: 'Bildschirme der Szene sind angeschlossen'
         wait_template: |-
           {%- set raw = (state_attr('sensor.windows_aas_display_state', 'submodelElements') or []) | selectattr('idShort','eq','Layout') | map(attribute='value') | first | default('') -%}

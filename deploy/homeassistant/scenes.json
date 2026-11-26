@@ -26,7 +26,8 @@
         { "match": "@internal" }
       ],
       "before": [
-        { "action": "switch.turn_on", "target": { "entity_id": "switch.stromschalter_monitore" } }
+        { "action": "switch.turn_on", "target": { "entity_id": "switch.stromschalter_monitore" } },
+        { "delay": "00:00:15" }
       ],
       "audioOutput": "KT USB"
     }
