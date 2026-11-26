@@ -150,7 +150,8 @@ display does not show up or the layout is not taken over the script stops with a
 `after` does not run, so the monitor power is never switched off on a failed switch. The audio step
 may fail without stopping the script (`continue_on_error`).
 
-In the reference setup: *Gaming* switches the Samsung TV on, selects its HDMI 1 input with the
+In the reference setup: *Gaming* switches the Samsung TV on (only when it is off: for a TV that is
+already on, `media_player.turn_on` is refused as unsupported and would abort the script), selects its HDMI 1 input with the
 remote key `KEY_HDMI1` (`remote.send_command`; the key has not been tried on this TV yet),
 applies the TV-only layout, makes *Samsung* the audio output and then switches the shared
 monitor power plug (`switch.stromschalter_monitore`) off. *Work* switches the plug on first,
