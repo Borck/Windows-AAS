@@ -297,7 +297,7 @@ script:
       - alias: 'Anordnung senden'
         action: rest_command.windows_aas_apply_layout
         data:
-          layout: '{"displays":[{"match":"Samsung","primary":true}]}'
+          layout: '{"displays":[{"match":"Samsung","primary":true,"resolution":"3840x2160"}]}'
       - action: homeassistant.update_entity
         target:
           entity_id: sensor.windows_aas_display_state
@@ -338,7 +338,7 @@ script:
       - alias: 'Anordnung senden'
         action: rest_command.windows_aas_apply_layout
         data:
-          layout: '{"align":"center","displays":[{"match":"Dell","primary":true},{"match":"Nec","orientation":"portrait"},{"match":"@internal"}]}'
+          layout: '{"align":"center","displays":[{"match":"Dell","primary":true,"resolution":"3440x1440"},{"match":"Nec","orientation":"portrait","resolution":"1920x1200"},{"match":"@internal","resolution":"2560x1600"}]}'
       - action: homeassistant.update_entity
         target:
           entity_id: sensor.windows_aas_display_state
