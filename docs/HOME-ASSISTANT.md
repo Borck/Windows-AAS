@@ -170,6 +170,22 @@ as failed and carries on (`continue_on_error`). The Samsung TV's audio output on
 the TV is the active display. Note that a write can be rejected without `Status` showing it (see
 §5).
 
+**Choosing the default output by hand** — besides the scenes, the generator adds
+`select.windows_aas_audio_output_set` (*Windows* view, card *Standard-Wiedergabegerät*). Its options
+are the playback devices the PC reports right now (read from `Outputs`, so a headset that is plugged
+in appears by itself), its state is the current default. Choosing a device sends its full name
+to `SetDefaultOutput`, then the select re-reads the AAS every 3 s (at most 30 s) until the PC reports the
+new default. The result text of the PC is `sensor.windows_aas_audio_routing` (state = `Status`; the
+device lists are in its attribute `submodelElements`). Devices whose name contains a `"` are left out.
+Volume and mute of each device were already there (`number.…_volume_set`, `switch.…_mute`).
+
+**Audio input** — the same is generated for recording devices as soon as the PC publishes
+`Inputs` (JSON list like `Outputs`) and `SetDefaultInput` (write: text, same rules as
+`SetDefaultOutput`) in `urn:windows-aas:av:audiorouting`: `select.windows_aas_audio_input_set`,
+`rest_command.windows_aas_set_default_input` and a card *Standard-Aufnahmegerät*. The service does not
+publish them yet (it only knows playback devices), so re-run the generator once it does;
+`sample-submodels.json` already contains both so the generated sample shows them.
+
 Per display: `match` (part of the monitor name or hardware id, case-insensitive, or
 `@internal` for the laptop panel), `primary`, `orientation` (`landscape`, `portrait`,
 `landscape-flipped`, `portrait-flipped`), `resolution` (`2560x1440`, as listed in `resolutions`, i.e. landscape; the PC turns it to fit the orientation), `refreshRate`, `x` / `y`

@@ -144,6 +144,15 @@ views:
         content: 'Wiedergabegeräte – Lautstärke und Stummschaltung.'
 
       - type: entities
+        title: Standard-Wiedergabegerät
+        show_header_toggle: false
+        entities:
+          - entity: select.windows_aas_audio_output_set
+            name: Ausgabe
+          - entity: sensor.windows_aas_audio_routing
+            name: Letztes Ergebnis
+
+      - type: entities
         title: 'EA244WMi (NVIDIA High Definition Audio)'
         show_header_toggle: false
         entities:
@@ -191,6 +200,15 @@ views:
       - type: markdown
         title: Audioeingabe
         content: 'Aufnahmegeräte – Pegel und Stummschaltung.'
+
+      - type: entities
+        title: Standard-Aufnahmegerät
+        show_header_toggle: false
+        entities:
+          - entity: select.windows_aas_audio_input_set
+            name: Eingabe
+          - entity: sensor.windows_aas_audio_routing
+            name: Letztes Ergebnis
 
       - type: entities
         title: 'Mikrofon (HD Pro Webcam C920)'

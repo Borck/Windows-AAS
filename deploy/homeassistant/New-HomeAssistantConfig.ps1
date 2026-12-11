@@ -114,6 +114,15 @@ $monitors = @(Get-Devices "urn:windows-aas:av:monitor:")
 $displaysId = "urn:windows-aas:av:displays"
 $displaysSm = $all | Where-Object { $_.id -eq $displaysId } | Select-Object -First 1
 $displaysCtl = [pscustomobject]@{ B64 = ConvertTo-Base64Url $displaysId }
+# Audio routing: which playback/recording device is the Windows default. Each direction
+# is offered only when the service publishes its list (Outputs / Inputs) and its
+# write-only trigger (SetDefaultOutput / SetDefaultInput).
+$routingId = "urn:windows-aas:av:audiorouting"
+$routingSm = $all | Where-Object { $_.id -eq $routingId } | Select-Object -First 1
+$routingB64 = ConvertTo-Base64Url $routingId
+$routingNames = @(if ($routingSm) { $routingSm.submodelElements | ForEach-Object { $_.idShort } })
+$hasOutputs = ($routingNames -contains "Outputs") -and ($routingNames -contains "SetDefaultOutput")
+$hasInputs = ($routingNames -contains "Inputs") -and ($routingNames -contains "SetDefaultInput")
 
 # Entity-id friendly form of a scene name; falls back to its position.
 function Get-SceneSlug([string] $name, [int] $index) {
@@ -241,6 +250,17 @@ Add "    content_type: application/json"
 Add "    payload: $(Q '"{{ match }}"')"
 Add "    timeout: 10"
 Add ""
+if ($hasInputs) {
+  Add "# Same for the recording devices: the default input (microphone)."
+  Add "  windows_aas_set_default_input:"
+  Add "    url: $(Q "$EnvironmentUrl/submodels/$routingB64/submodel-elements/SetDefaultInput/`$value")"
+  foreach ($l in (Get-AuthLines 4)) { Add $l }
+  Add "    method: patch"
+  Add "    content_type: application/json"
+  Add "    payload: $(Q '"{{ match }}"')"
+  Add "    timeout: 10"
+  Add ""
+}
 
 Add "rest:"
 foreach ($d in $audio) { Add-RestSensors $d @("Volume", "Muted", "State", "LastUpdate") -WithFormat }
@@ -265,9 +285,25 @@ Add "      - name: 'Windows AAS Display Status'"
 Add "        unique_id: 'windows_aas_display_status'"
 Add "        icon: mdi:information-outline"
 Add "        value_template: $(Q "{{ ((value_json.submodelElements | selectattr('idShort','eq','Status') | first).value or 'Noch keine Szene gewählt') | truncate(250, true, '') }}")"
+
+# Audio routing: one request; the device lists stay in an attribute for the selects.
+if ($hasOutputs -or $hasInputs) {
+  Add "  - resource: $(Q "$EnvironmentUrl/submodels/$routingB64")"
+  foreach ($l in (Get-AuthLines 4)) { Add $l }
+  Add "    scan_interval: $ScanInterval"
+  Add "    timeout: 10"
+  Add "    sensor:"
+  Add "      - name: 'Windows AAS Audio Routing'"
+  Add "        unique_id: 'windows_aas_audio_routing'"
+  Add "        icon: mdi:speaker-wireless"
+  Add "        value_template: $(Q "{{ ((value_json.submodelElements | selectattr('idShort','eq','Status') | first).value or 'Noch nichts umgeschaltet') | truncate(250, true, '') }}")"
+  Add "        json_attributes:"
+  Add "          - submodelElements"
+}
 Add ""
 
 $displayElements = "state_attr('sensor.windows_aas_display_state', 'submodelElements') or []"
+$routingElements = "state_attr('sensor.windows_aas_audio_routing', 'submodelElements') or []"
 
 # One scene as a Jinja literal, for recognising which scene the displays show.
 function Get-SceneLiteral($scene) {
@@ -428,6 +464,41 @@ for ($i = 0; $i -lt $scenes.Count; $i++) {
   Add "        press:"
   Add-ApplyCall $scenes[$i] 10 ($i + 1)
 }
+# Default playback / recording device: a select whose options are the devices the PC
+# reports right now (so it follows plugged-in headsets), and whose choice is sent to the
+# PC; the PC answers by publishing the new default, which the loop waits for.
+function Add-RoutingSelect([string] $list, [string] $command, [string] $label, [string] $slug, [string] $icon) {
+  $read = "{%- set raw = ($routingElements) | selectattr('idShort','eq','$list') | map(attribute='value') | first | default('') -%}`n" +
+    "{%- set devs = ((raw | from_json) if raw else []) -%}"
+  Add "  - select:"
+  Add "      - name: $(Q "Windows AAS $label Set")"
+  Add "        unique_id: $(Q $slug)"
+  Add "        icon: $icon"
+  Add "        availability: $(Q "{{ states('sensor.windows_aas_audio_routing') not in ['unknown', 'unavailable'] }}")"
+  Add "        options: |-"
+  foreach ($line in ("$read`n{{ devs | map(attribute='name') | reject('search', '`"') | list }}" -split "`n")) { Add "          $line" }
+  Add "        state: |-"
+  foreach ($line in ("$read`n{%- set names = devs | map(attribute='name') | list -%}`n{%- set cur = devs | selectattr('default') | map(attribute='name') | first | default('') -%}`n{{ cur if cur in names else none }}" -split "`n")) { Add "          $line" }
+  Add "        select_option:"
+  Add "          - action: rest_command.$command"
+  Add "            data:"
+  Add "              match: '{{ option }}'"
+  Add "          - repeat:"
+  Add "              sequence:"
+  Add "                - delay: '00:00:03'"
+  Add "                - action: homeassistant.update_entity"
+  Add "                  target:"
+  Add "                    entity_id: sensor.windows_aas_audio_routing"
+  Add "              until:"
+  Add "                - condition: template"
+  $until = "{% set raw = ($routingElements) | selectattr('idShort','eq','$list') | map(attribute='value') | first | default('') %}" +
+    "{% set devs = ((raw | from_json) if raw else []) %}" +
+    "{{ (devs | selectattr('default') | map(attribute='name') | first | default('')) == option or repeat.index >= 10 }}"
+  Add "                  value_template: $(Q $until)"
+}
+if ($hasOutputs) { Add-RoutingSelect "Outputs" "windows_aas_set_default_output" "Audio Output" "windows_aas_audio_output_set" "mdi:speaker" }
+if ($hasInputs) { Add-RoutingSelect "Inputs" "windows_aas_set_default_input" "Audio Input" "windows_aas_audio_input_set" "mdi:microphone" }
+
 if ($audio.Count -gt 0) {
   Add "  - number:"
   foreach ($d in $audio) {
@@ -673,12 +744,34 @@ AddD ""
 AddD "      - type: markdown"
 AddD "        title: Audioausgabe"
 AddD "        content: $(if ($render.Count) { Q 'Wiedergabegeräte – Lautstärke und Stummschaltung.' } else { Q 'Keine Wiedergabegeräte gemeldet.' })"
+if ($hasOutputs) {
+  AddD ""
+  AddD "      - type: entities"
+  AddD "        title: Standard-Wiedergabegerät"
+  AddD "        show_header_toggle: false"
+  AddD "        entities:"
+  AddD "          - entity: select.windows_aas_audio_output_set"
+  AddD "            name: Ausgabe"
+  AddD "          - entity: sensor.windows_aas_audio_routing"
+  AddD "            name: Letztes Ergebnis"
+}
 foreach ($dev in $render) { AddD ""; Add-AudioCard $dev }
-if ($capture.Count -gt 0) {
+if ($capture.Count -gt 0 -or $hasInputs) {
   AddD ""
   AddD "      - type: markdown"
   AddD "        title: Audioeingabe"
   AddD "        content: 'Aufnahmegeräte – Pegel und Stummschaltung.'"
+  if ($hasInputs) {
+    AddD ""
+    AddD "      - type: entities"
+    AddD "        title: Standard-Aufnahmegerät"
+    AddD "        show_header_toggle: false"
+    AddD "        entities:"
+    AddD "          - entity: select.windows_aas_audio_input_set"
+    AddD "            name: Eingabe"
+    AddD "          - entity: sensor.windows_aas_audio_routing"
+    AddD "            name: Letztes Ergebnis"
+  }
   foreach ($dev in $capture) { AddD ""; Add-AudioCard $dev }
 }
 

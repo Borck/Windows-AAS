@@ -548,6 +548,50 @@
           "value": "Layout applied."
         }
       ]
+    },
+    {
+      "modelType": "Submodel",
+      "kind": "Instance",
+      "id": "urn:windows-aas:av:audiorouting",
+      "idShort": "AudioRouting",
+      "submodelElements": [
+        {
+          "modelType": "Property",
+          "idShort": "Outputs",
+          "valueType": "xs:string",
+          "value": "[{\"name\":\"Lautsprecher (Realtek(R) Audio)\",\"id\":\"{0.0.0.00000000}.{9e0f480f-6c70-483d-8665-73de3759f5ba}\",\"default\":false,\"state\":\"Active\"},{\"name\":\"Kopfh\\u00F6rer (KT USB Audio)\",\"id\":\"{0.0.0.00000000}.{b6666ff7-ceda-4093-bcf0-d3098421bf6c}\",\"default\":true,\"state\":\"Active\"}]"
+        },
+        {
+          "modelType": "Property",
+          "idShort": "SetDefaultOutput",
+          "valueType": "xs:string",
+          "value": ""
+        },
+        {
+          "modelType": "Property",
+          "idShort": "Inputs",
+          "valueType": "xs:string",
+          "value": "[{\"name\":\"Mikrofon (Realtek(R) Audio)\",\"id\":\"{0.0.1.00000000}.{1a2b3c4d-0000-0000-0000-000000000001}\",\"default\":false,\"state\":\"Active\"},{\"name\":\"Mikrofon (KT USB Audio)\",\"id\":\"{0.0.1.00000000}.{1a2b3c4d-0000-0000-0000-000000000002}\",\"default\":true,\"state\":\"Active\"}]"
+        },
+        {
+          "modelType": "Property",
+          "idShort": "SetDefaultInput",
+          "valueType": "xs:string",
+          "value": ""
+        },
+        {
+          "modelType": "Property",
+          "idShort": "Status",
+          "valueType": "xs:string",
+          "value": "Default output: Kopfhörer (KT USB Audio)"
+        },
+        {
+          "modelType": "Property",
+          "idShort": "LastUpdate",
+          "valueType": "xs:string",
+          "value": "2026-12-11T08:59:48Z"
+        }
+      ]
     }
   ]
 }

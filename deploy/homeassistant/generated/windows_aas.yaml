@@ -38,6 +38,17 @@ rest_command:
     payload: '"{{ match }}"'
     timeout: 10
 
+# Same for the recording devices: the default input (microphone).
+  windows_aas_set_default_input:
+    url: 'https://basyx.borckla.de/submodels/dXJuOndpbmRvd3MtYWFzOmF2OmF1ZGlvcm91dGluZw/submodel-elements/SetDefaultInput/$value'
+    authentication: basic
+    username: !secret basyx_user
+    password: !secret basyx_password
+    method: patch
+    content_type: application/json
+    payload: '"{{ match }}"'
+    timeout: 10
+
 rest:
   - resource: 'https://basyx.borckla.de/submodels/dXJuOndpbmRvd3MtYWFzOmF2OmF1ZGlvOjE'
     authentication: basic
@@ -267,6 +278,19 @@ rest:
         unique_id: 'windows_aas_display_status'
         icon: mdi:information-outline
         value_template: '{{ ((value_json.submodelElements | selectattr(''idShort'',''eq'',''Status'') | first).value or ''Noch keine Szene gewählt'') | truncate(250, true, '''') }}'
+  - resource: 'https://basyx.borckla.de/submodels/dXJuOndpbmRvd3MtYWFzOmF2OmF1ZGlvcm91dGluZw'
+    authentication: basic
+    username: !secret basyx_user
+    password: !secret basyx_password
+    scan_interval: 5
+    timeout: 10
+    sensor:
+      - name: 'Windows AAS Audio Routing'
+        unique_id: 'windows_aas_audio_routing'
+        icon: mdi:speaker-wireless
+        value_template: '{{ ((value_json.submodelElements | selectattr(''idShort'',''eq'',''Status'') | first).value or ''Noch nichts umgeschaltet'') | truncate(250, true, '''') }}'
+        json_attributes:
+          - submodelElements
 
 script:
   windows_aas_szene_gaming:
@@ -426,6 +450,62 @@ template:
           - action: script.turn_on
             target:
               entity_id: script.windows_aas_szene_work
+  - select:
+      - name: 'Windows AAS Audio Output Set'
+        unique_id: 'windows_aas_audio_output_set'
+        icon: mdi:speaker
+        availability: '{{ states(''sensor.windows_aas_audio_routing'') not in [''unknown'', ''unavailable''] }}'
+        options: |-
+          {%- set raw = (state_attr('sensor.windows_aas_audio_routing', 'submodelElements') or []) | selectattr('idShort','eq','Outputs') | map(attribute='value') | first | default('') -%}
+          {%- set devs = ((raw | from_json) if raw else []) -%}
+          {{ devs | map(attribute='name') | reject('search', '"') | list }}
+        state: |-
+          {%- set raw = (state_attr('sensor.windows_aas_audio_routing', 'submodelElements') or []) | selectattr('idShort','eq','Outputs') | map(attribute='value') | first | default('') -%}
+          {%- set devs = ((raw | from_json) if raw else []) -%}
+          {%- set names = devs | map(attribute='name') | list -%}
+          {%- set cur = devs | selectattr('default') | map(attribute='name') | first | default('') -%}
+          {{ cur if cur in names else none }}
+        select_option:
+          - action: rest_command.windows_aas_set_default_output
+            data:
+              match: '{{ option }}'
+          - repeat:
+              sequence:
+                - delay: '00:00:03'
+                - action: homeassistant.update_entity
+                  target:
+                    entity_id: sensor.windows_aas_audio_routing
+              until:
+                - condition: template
+                  value_template: '{% set raw = (state_attr(''sensor.windows_aas_audio_routing'', ''submodelElements'') or []) | selectattr(''idShort'',''eq'',''Outputs'') | map(attribute=''value'') | first | default('''') %}{% set devs = ((raw | from_json) if raw else []) %}{{ (devs | selectattr(''default'') | map(attribute=''name'') | first | default('''')) == option or repeat.index >= 10 }}'
+  - select:
+      - name: 'Windows AAS Audio Input Set'
+        unique_id: 'windows_aas_audio_input_set'
+        icon: mdi:microphone
+        availability: '{{ states(''sensor.windows_aas_audio_routing'') not in [''unknown'', ''unavailable''] }}'
+        options: |-
+          {%- set raw = (state_attr('sensor.windows_aas_audio_routing', 'submodelElements') or []) | selectattr('idShort','eq','Inputs') | map(attribute='value') | first | default('') -%}
+          {%- set devs = ((raw | from_json) if raw else []) -%}
+          {{ devs | map(attribute='name') | reject('search', '"') | list }}
+        state: |-
+          {%- set raw = (state_attr('sensor.windows_aas_audio_routing', 'submodelElements') or []) | selectattr('idShort','eq','Inputs') | map(attribute='value') | first | default('') -%}
+          {%- set devs = ((raw | from_json) if raw else []) -%}
+          {%- set names = devs | map(attribute='name') | list -%}
+          {%- set cur = devs | selectattr('default') | map(attribute='name') | first | default('') -%}
+          {{ cur if cur in names else none }}
+        select_option:
+          - action: rest_command.windows_aas_set_default_input
+            data:
+              match: '{{ option }}'
+          - repeat:
+              sequence:
+                - delay: '00:00:03'
+                - action: homeassistant.update_entity
+                  target:
+                    entity_id: sensor.windows_aas_audio_routing
+              until:
+                - condition: template
+                  value_template: '{% set raw = (state_attr(''sensor.windows_aas_audio_routing'', ''submodelElements'') or []) | selectattr(''idShort'',''eq'',''Inputs'') | map(attribute=''value'') | first | default('''') %}{% set devs = ((raw | from_json) if raw else []) %}{{ (devs | selectattr(''default'') | map(attribute=''name'') | first | default('''')) == option or repeat.index >= 10 }}'
   - number:
       - name: 'Windows AAS Render1 Volume Set'
         unique_id: 'windows_aas_render1_volume_set'
