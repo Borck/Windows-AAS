@@ -474,6 +474,9 @@ function Add-RoutingSelect([string] $list, [string] $command, [string] $label, [
   Add "      - name: $(Q "Windows AAS $label Set")"
   Add "        unique_id: $(Q $slug)"
   Add "        icon: $icon"
+  # Show the choice at once; the state follows the PC as soon as the PC reports a result
+  # (also when it refused: Status changes, the select shows the real default again).
+  Add "        optimistic: true"
   Add "        availability: $(Q "{{ states('sensor.windows_aas_audio_routing') not in ['unknown', 'unavailable'] }}")"
   Add "        options: |-"
   foreach ($line in ("$read`n{{ devs | map(attribute='name') | reject('search', '`"') | list }}" -split "`n")) { Add "          $line" }
@@ -483,21 +486,91 @@ function Add-RoutingSelect([string] $list, [string] $command, [string] $label, [
   Add "          - action: rest_command.$command"
   Add "            data:"
   Add "              match: '{{ option }}'"
-  Add "          - repeat:"
-  Add "              sequence:"
-  Add "                - delay: '00:00:03'"
-  Add "                - action: homeassistant.update_entity"
-  Add "                  target:"
-  Add "                    entity_id: sensor.windows_aas_audio_routing"
-  Add "              until:"
-  Add "                - condition: template"
-  $until = "{% set raw = ($routingElements) | selectattr('idShort','eq','$list') | map(attribute='value') | first | default('') %}" +
-    "{% set devs = ((raw | from_json) if raw else []) %}" +
-    "{{ (devs | selectattr('default') | map(attribute='name') | first | default('')) == option or repeat.index >= 10 }}"
-  Add "                  value_template: $(Q $until)"
+  # No waiting here: a select runs its actions one at a time, so a loop waiting for the PC
+  # made the next choice ("Already running") get lost. The sensor is read every
+  # $ScanInterval s anyway and the optimistic state shows the choice meanwhile.
 }
 if ($hasOutputs) { Add-RoutingSelect "Outputs" "windows_aas_set_default_output" "Audio Output" "windows_aas_audio_output_set" "mdi:speaker" }
 if ($hasInputs) { Add-RoutingSelect "Inputs" "windows_aas_set_default_input" "Audio Input" "windows_aas_audio_input_set" "mdi:microphone" }
+
+# Volume and mute of the device that is selected right now. One device sensor follows the
+# select above (its attributes name the audio submodel of that device), and a number and
+# a switch act on it, so the dashboard shows one pair of controls per direction instead of
+# a card per device. Devices with the same name (stale submodels of an earlier session) are
+# told apart by the most recent LastUpdate. Re-run the generator when devices come or go.
+function Get-DeviceMap($devs) {
+  $groups = [ordered]@{}
+  foreach ($dev in $devs) {
+    $n = if ($dev.Values["FriendlyName"]) { [string]$dev.Values["FriendlyName"] } else { [string]$dev.IdShort }
+    if (-not $groups.Contains($n)) { $groups[$n] = @() }
+    $groups[$n] += , @($dev.Slug, $dev.B64)
+  }
+  $parts = foreach ($n in $groups.Keys) {
+    "$(J $n): [" + (($groups[$n] | ForEach-Object { "[$(J $_[0]), $(J $_[1])]" }) -join ", ") + "]"
+  }
+  "{" + ($parts -join ", ") + "}"
+}
+
+function Add-RoutingDevice([string] $kind, $devs, [string] $select, [string] $iconOn, [string] $iconOff) {
+  $lower = $kind.ToLowerInvariant()
+  $dev = "sensor.windows_aas_audio_${lower}_device"
+  $pick = @(
+    "{%- set m = $(Get-DeviceMap $devs) -%}",
+    "{%- set c = m.get(states('$select'), []) -%}",
+    "{%- set ns = namespace(best=none, t='') -%}",
+    "{%- for x in c -%}{%- set t = states('sensor.' ~ x[0] ~ '_lastupdate') -%}{%- if ns.best is none or t > ns.t -%}{%- set ns.best = x -%}{%- set ns.t = t -%}{%- endif -%}{%- endfor -%}")
+  $slug = "{% set s = (state_attr('$dev', 'device') or '|').split('|')[0] %}"
+  Add "  - sensor:"
+  Add "      - name: $(Q "Windows AAS Audio $kind Device")"
+  Add "        unique_id: $(Q "windows_aas_audio_${lower}_device")"
+  Add "        icon: $iconOn"
+  Add "        availability: $(Q "{{ states('$select') not in ['unknown', 'unavailable'] }}")"
+  Add "        state: $(Q "{{ states('$select') }}")"
+  Add "        attributes:"
+  Add "          device: |-"
+  foreach ($line in $pick) { Add "            $line" }
+  Add "            {{ (ns.best[0] ~ '|' ~ ns.best[1]) if ns.best else none }}"
+  Add "  - number:"
+  Add "      - name: $(Q "Windows AAS Audio $kind Volume")"
+  Add "        unique_id: $(Q "windows_aas_audio_${lower}_volume")"
+  Add "        unit_of_measurement: '%'"
+  Add "        min: 0"
+  Add "        max: 100"
+  Add "        step: 1"
+  Add "        optimistic: true"
+  Add "        icon: mdi:volume-high"
+  Add "        availability: $(Q "$slug{{ s != '' and states('sensor.' ~ s ~ '_volume') not in ['unknown', 'unavailable'] }}")"
+  Add "        state: $(Q "$slug{{ ((states('sensor.' ~ s ~ '_volume') | float(0)) * 100) | round(0) if s else none }}")"
+  Add "        set_value:"
+  Add "          - action: rest_command.windows_aas_set"
+  Add "            data:"
+  Add "              submodel: $(Q "{{ (state_attr('$dev', 'device') or '|').split('|')[1] }}")"
+  Add "              path: 'Volume'"
+  Add "              value: $(Q "{{ (value | float(0) / 100) | round(4) }}")"
+  Add "          - action: homeassistant.update_entity"
+  Add "            target:"
+  Add "              entity_id: $(Q "{{ 'sensor.' ~ (state_attr('$dev', 'device') or '|').split('|')[0] ~ '_volume' }}")"
+  Add "  - switch:"
+  Add "      - name: $(Q "Windows AAS Audio $kind Mute")"
+  Add "        unique_id: $(Q "windows_aas_audio_${lower}_mute")"
+  Add "        optimistic: true"
+  Add "        icon: $(Q "$slug{{ '$iconOff' if s != '' and states('sensor.' ~ s ~ '_muted') | lower == 'true' else '$iconOn' }}")"
+  Add "        availability: $(Q "$slug{{ s != '' and states('sensor.' ~ s ~ '_muted') not in ['unknown', 'unavailable'] }}")"
+  Add "        state: $(Q "$slug{{ s != '' and states('sensor.' ~ s ~ '_muted') | lower == 'true' }}")"
+  foreach ($on in @($true, $false)) {
+    Add "        turn_$(if ($on) { 'on' } else { 'off' }):"
+    Add "          - action: rest_command.windows_aas_set"
+    Add "            data:"
+    Add "              submodel: $(Q "{{ (state_attr('$dev', 'device') or '|').split('|')[1] }}")"
+    Add "              path: 'Muted'"
+    Add "              value: '$(if ($on) { 'true' } else { 'false' })'"
+    Add "          - action: homeassistant.update_entity"
+    Add "            target:"
+    Add "              entity_id: $(Q "{{ 'sensor.' ~ (state_attr('$dev', 'device') or '|').split('|')[0] ~ '_muted' }}")"
+  }
+}
+if ($hasOutputs -and $render.Count -gt 0) { Add-RoutingDevice "Output" $render "select.windows_aas_audio_output_set" "mdi:volume-high" "mdi:volume-off" }
+if ($hasInputs -and $capture.Count -gt 0) { Add-RoutingDevice "Input" $capture "select.windows_aas_audio_input_set" "mdi:microphone" "mdi:microphone-off" }
 
 if ($audio.Count -gt 0) {
   Add "  - number:"
@@ -696,26 +769,24 @@ AddD "          - entity: sensor.windows_aas_display_status"
 AddD "            name: Letztes Ergebnis"
 AddD ""
 
-# View 2: the individual devices.
-AddD "  - title: Windows"
-AddD "    path: windows"
-AddD "    icon: mdi:microsoft-windows"
+# View 2: the displays (video).
+AddD "  - title: Bildschirme"
+AddD "    path: bildschirme"
+AddD "    icon: mdi:monitor-multiple"
 AddD "    cards:"
 AddD "      - type: markdown"
 AddD "        content: |"
-AddD "          ## Windows-PC"
-AddD "          Einstellungen werden über die AAS an den PC übergeben. Es dauert etwa 10–25 Sekunden,"
+AddD "          ## Bildschirme"
+AddD "          Einstellungen werden über die AAS an den PC übergeben. Es dauert einige Sekunden,"
 AddD "          bis Windows sie übernommen hat; danach zeigt die Karte den tatsächlich gesetzten Wert."
 AddD ""
-AddD "      - type: markdown"
-AddD "        title: Bildschirme"
 if ($monitors.Count -eq 0) {
+  AddD "      - type: markdown"
+  AddD "        title: Bildschirme"
   AddD "        content: |"
   AddD "          Der Windows-Dienst meldet derzeit **keine Bildschirme** (ein Dienst hat keinen Desktop)."
   AddD "          Sobald welche in der AAS stehen, Konfiguration neu erzeugen."
 } else {
-  AddD "        content: Anordnung der Bildschirme (Hauptbildschirm heller)."
-  AddD ""
   Add-LayoutCard
   foreach ($m in $monitors) {
     $label = "Bildschirm $($m.Id.Substring($m.Id.LastIndexOf(':') + 1))"
@@ -741,40 +812,48 @@ if ($monitors.Count -eq 0) {
   }
 }
 AddD ""
-AddD "      - type: markdown"
-AddD "        title: Audioausgabe"
-AddD "        content: $(if ($render.Count) { Q 'Wiedergabegeräte – Lautstärke und Stummschaltung.' } else { Q 'Keine Wiedergabegeräte gemeldet.' })"
-if ($hasOutputs) {
-  AddD ""
+
+# View 3: audio. With the routing submodel one card per direction shows the default device
+# and the volume and mute of just that device; without it (older service) every device
+# keeps its own card.
+AddD "  - title: Audio"
+AddD "    path: audio"
+AddD "    icon: mdi:volume-high"
+AddD "    cards:"
+function Add-RoutingCard([string] $title, [string] $kind, [string] $selectName, [string] $volumeName) {
+  $lower = $kind.ToLowerInvariant()
   AddD "      - type: entities"
-  AddD "        title: Standard-Wiedergabegerät"
+  AddD "        title: $title"
   AddD "        show_header_toggle: false"
   AddD "        entities:"
-  AddD "          - entity: select.windows_aas_audio_output_set"
-  AddD "            name: Ausgabe"
-  AddD "          - entity: sensor.windows_aas_audio_routing"
-  AddD "            name: Letztes Ergebnis"
+  AddD "          - entity: select.windows_aas_audio_${lower}_set"
+  AddD "            name: $selectName"
+  AddD "          - entity: number.windows_aas_audio_${lower}_volume"
+  AddD "            name: $volumeName"
+  AddD "          - entity: switch.windows_aas_audio_${lower}_mute"
+  AddD "            name: Stumm"
 }
-foreach ($dev in $render) { AddD ""; Add-AudioCard $dev }
-if ($capture.Count -gt 0 -or $hasInputs) {
+$audioCards = 0
+if ($hasOutputs -and $render.Count -gt 0) { Add-RoutingCard "Wiedergabe" "Output" "Ausgabe" "Lautstärke"; $audioCards++ }
+elseif ($hasOutputs) { AddD "      - type: entities"; AddD "        title: Wiedergabe"; AddD "        show_header_toggle: false"; AddD "        entities:"; AddD "          - entity: select.windows_aas_audio_output_set"; AddD "            name: Ausgabe"; $audioCards++ }
+else { foreach ($dev in $render) { if ($audioCards) { AddD "" }; Add-AudioCard $dev; $audioCards++ } }
+if ($hasInputs -and $capture.Count -gt 0) { if ($audioCards) { AddD "" }; Add-RoutingCard "Aufnahme" "Input" "Eingabe" "Lautstärke"; $audioCards++ }
+elseif ($hasInputs) { if ($audioCards) { AddD "" }; AddD "      - type: entities"; AddD "        title: Aufnahme"; AddD "        show_header_toggle: false"; AddD "        entities:"; AddD "          - entity: select.windows_aas_audio_input_set"; AddD "            name: Eingabe"; $audioCards++ }
+else { foreach ($dev in $capture) { if ($audioCards) { AddD "" }; Add-AudioCard $dev; $audioCards++ } }
+if ($hasOutputs -or $hasInputs) {
   AddD ""
-  AddD "      - type: markdown"
-  AddD "        title: Audioeingabe"
-  AddD "        content: 'Aufnahmegeräte – Pegel und Stummschaltung.'"
-  if ($hasInputs) {
-    AddD ""
-    AddD "      - type: entities"
-    AddD "        title: Standard-Aufnahmegerät"
-    AddD "        show_header_toggle: false"
-    AddD "        entities:"
-    AddD "          - entity: select.windows_aas_audio_input_set"
-    AddD "            name: Eingabe"
-    AddD "          - entity: sensor.windows_aas_audio_routing"
-    AddD "            name: Letztes Ergebnis"
-  }
-  foreach ($dev in $capture) { AddD ""; Add-AudioCard $dev }
+  AddD "      - type: entities"
+  AddD "        title: Letztes Ergebnis"
+  AddD "        show_header_toggle: false"
+  AddD "        entities:"
+  AddD "          - entity: sensor.windows_aas_audio_routing"
+  AddD "            name: PC"
+  $audioCards++
 }
-
+if ($audioCards -eq 0) {
+  AddD "      - type: markdown"
+  AddD "        content: 'Keine Audiogeräte gemeldet.'"
+}
 $dashboardPath = Join-Path $OutDir "windows_aas_dashboard.yaml"
 [IO.File]::WriteAllText($dashboardPath, $d.ToString(), (New-Object Text.UTF8Encoding($false)))
 

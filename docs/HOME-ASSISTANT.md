@@ -3,8 +3,8 @@
 A Home Assistant (HA) dashboard for the Windows PC, modelled on Windows' *Settings →
 System → Display / Sound*:
 
-- **Audioausgabe / Audioeingabe** — per device: volume slider, mute switch, state,
-  format, last update.
+- **Audio** — its own view: the default playback and recording device (drop-downs) and, for
+  the device selected right now, volume and mute.
 - **Szenen** — a view with one button per display scene (for example *Gaming* = only
   the TV, *Work* = three monitors), the layout picture and a scene selector. The scenes
   are defined in Home Assistant, the PC only offers the monitor-level capabilities; see
@@ -49,7 +49,7 @@ environment.) Output in `deploy/homeassistant/generated/`:
 | File | Goes to | Contains |
 | --- | --- | --- |
 | `windows_aas.yaml` | `<HA config>/packages/` | `rest_command` (generic write, apply layout, set default audio output), `rest` sensors (one request per device), one `script` per scene, template number/switch/select entities, the scene select and scene buttons, the layout picture sensor |
-| `windows_aas_dashboard.yaml` | `<HA config>/dashboards/` | the dashboard: view *Szenen* and view *Windows* (audio, displays) |
+| `windows_aas_dashboard.yaml` | `<HA config>/dashboards/` | the dashboard: views *Szenen*, *Bildschirme* (video) and *Audio* |
 
 Re-run it (and copy the files again) whenever audio devices or displays are added or
 removed. `-ScanInterval` (default 5 s) sets how often HA reads each device;
@@ -170,23 +170,30 @@ as failed and carries on (`continue_on_error`). The Samsung TV's audio output on
 the TV is the active display. Note that a write can be rejected without `Status` showing it (see
 §5).
 
-**Choosing the default output by hand** — besides the scenes, the generator adds
-`select.windows_aas_audio_output_set` (*Windows* view, card *Standard-Wiedergabegerät*). Its options
-are the playback devices the PC reports right now (read from `Outputs`, so a headset that is plugged
-in appears by itself), its state is the current default. Choosing a device sends its full name
-to `SetDefaultOutput`, then the select re-reads the AAS every 3 s (at most 30 s) until the PC reports the
-new default. The result text of the PC is `sensor.windows_aas_audio_routing` (state = `Status`; the
-device lists are in its attribute `submodelElements`). Devices whose name contains a `"` are left out.
-Volume and mute of each device were already there (`number.…_volume_set`, `switch.…_mute`).
+**Choosing the default audio device by hand** — the *Audio* view has one card per direction.
+*Wiedergabe* holds `select.windows_aas_audio_output_set` (the default playback device),
+`number.windows_aas_audio_output_volume` and `switch.windows_aas_audio_output_mute`; *Aufnahme* the same
+for recording (`…_input_…`). The select's options are the devices the PC reports right now
+(read from `Outputs` / `Inputs`, so a headset that is plugged in appears by itself) and its state is the
+current default. Choosing a device sends its full name to `SetDefaultOutput` / `SetDefaultInput`
+(a `"` in a name is not supported and the device is left out). The select is optimistic: it shows the
+choice at once and follows the PC as soon as the PC reports a result, so a refused switch shows the
+real default again. The PC only sees the write on its next poll of the AAS (up to 5 s, and it applies
+a changed value once it has seen it on two polls in a row), so the switch itself takes about 10 s or
+longer. The PC's answer is `sensor.windows_aas_audio_routing` (state = `Status`, shared by both
+directions; the device lists are in its attribute `submodelElements`).
 
-**Audio input** — the same is generated for recording devices as soon as the PC publishes
-`Inputs` (JSON list like `Outputs`) and `SetDefaultInput` (write: text, same rules as
-`SetDefaultOutput`) in `urn:windows-aas:av:audiorouting`: `select.windows_aas_audio_input_set`,
-`rest_command.windows_aas_set_default_input` and a card *Standard-Aufnahmegerät*. The service publishes
-both from commit `7bc1102` of the display branch on (installed 11 Dec; before that it only knew
-playback devices, and the generator leaves the input out when the elements are missing). `Status` is
-shared by both directions: it shows the result of the last switch, input or output.
+Volume and mute act on the device that is selected: `sensor.windows_aas_audio_output_device` /
+`…_input_device` follow the select and name that device's audio submodel, and the number and the
+switch write to it (`rest_command.windows_aas_set`, as the per-device `…_volume_set` / `…_mute`
+entities still do; those stay available for automations). Devices that appear later need a
+regenerated package (the device list is fixed at generation); devices with the same name, such
+as stale submodels of earlier sessions, are told apart by the most recent `LastUpdate`.
 
+**Audio input** needs the PC to publish `Inputs` (JSON list like `Outputs`) and `SetDefaultInput`
+(write: text, same rules as `SetDefaultOutput`) in `urn:windows-aas:av:audiorouting`; the service does so
+from commit `7bc1102` of the display branch on (installed 11 Dec). With an older service the generator
+leaves the input select out and keeps the per-device cards.
 Per display: `match` (part of the monitor name or hardware id, case-insensitive, or
 `@internal` for the laptop panel), `primary`, `orientation` (`landscape`, `portrait`,
 `landscape-flipped`, `portrait-flipped`), `resolution` (`2560x1440`, as listed in `resolutions`, i.e. landscape; the PC turns it to fit the orientation), `refreshRate`, `x` / `y`

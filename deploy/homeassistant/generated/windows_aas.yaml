@@ -454,6 +454,7 @@ template:
       - name: 'Windows AAS Audio Output Set'
         unique_id: 'windows_aas_audio_output_set'
         icon: mdi:speaker
+        optimistic: true
         availability: '{{ states(''sensor.windows_aas_audio_routing'') not in [''unknown'', ''unavailable''] }}'
         options: |-
           {%- set raw = (state_attr('sensor.windows_aas_audio_routing', 'submodelElements') or []) | selectattr('idShort','eq','Outputs') | map(attribute='value') | first | default('') -%}
@@ -469,19 +470,11 @@ template:
           - action: rest_command.windows_aas_set_default_output
             data:
               match: '{{ option }}'
-          - repeat:
-              sequence:
-                - delay: '00:00:03'
-                - action: homeassistant.update_entity
-                  target:
-                    entity_id: sensor.windows_aas_audio_routing
-              until:
-                - condition: template
-                  value_template: '{% set raw = (state_attr(''sensor.windows_aas_audio_routing'', ''submodelElements'') or []) | selectattr(''idShort'',''eq'',''Outputs'') | map(attribute=''value'') | first | default('''') %}{% set devs = ((raw | from_json) if raw else []) %}{{ (devs | selectattr(''default'') | map(attribute=''name'') | first | default('''')) == option or repeat.index >= 10 }}'
   - select:
       - name: 'Windows AAS Audio Input Set'
         unique_id: 'windows_aas_audio_input_set'
         icon: mdi:microphone
+        optimistic: true
         availability: '{{ states(''sensor.windows_aas_audio_routing'') not in [''unknown'', ''unavailable''] }}'
         options: |-
           {%- set raw = (state_attr('sensor.windows_aas_audio_routing', 'submodelElements') or []) | selectattr('idShort','eq','Inputs') | map(attribute='value') | first | default('') -%}
@@ -497,15 +490,122 @@ template:
           - action: rest_command.windows_aas_set_default_input
             data:
               match: '{{ option }}'
-          - repeat:
-              sequence:
-                - delay: '00:00:03'
-                - action: homeassistant.update_entity
-                  target:
-                    entity_id: sensor.windows_aas_audio_routing
-              until:
-                - condition: template
-                  value_template: '{% set raw = (state_attr(''sensor.windows_aas_audio_routing'', ''submodelElements'') or []) | selectattr(''idShort'',''eq'',''Inputs'') | map(attribute=''value'') | first | default('''') %}{% set devs = ((raw | from_json) if raw else []) %}{{ (devs | selectattr(''default'') | map(attribute=''name'') | first | default('''')) == option or repeat.index >= 10 }}'
+  - sensor:
+      - name: 'Windows AAS Audio Output Device'
+        unique_id: 'windows_aas_audio_output_device'
+        icon: mdi:volume-high
+        availability: '{{ states(''select.windows_aas_audio_output_set'') not in [''unknown'', ''unavailable''] }}'
+        state: '{{ states(''select.windows_aas_audio_output_set'') }}'
+        attributes:
+          device: |-
+            {%- set m = {'EA244WMi (NVIDIA High Definition Audio)': [['windows_aas_render1', 'dXJuOndpbmRvd3MtYWFzOmF2OmF1ZGlvOjE']], 'Kopfhörer (KT USB Audio)': [['windows_aas_render2', 'dXJuOndpbmRvd3MtYWFzOmF2OmF1ZGlvOjI']], 'Lautsprecher (Realtek(R) Audio)': [['windows_aas_render3', 'dXJuOndpbmRvd3MtYWFzOmF2OmF1ZGlvOjM']]} -%}
+            {%- set c = m.get(states('select.windows_aas_audio_output_set'), []) -%}
+            {%- set ns = namespace(best=none, t='') -%}
+            {%- for x in c -%}{%- set t = states('sensor.' ~ x[0] ~ '_lastupdate') -%}{%- if ns.best is none or t > ns.t -%}{%- set ns.best = x -%}{%- set ns.t = t -%}{%- endif -%}{%- endfor -%}
+            {{ (ns.best[0] ~ '|' ~ ns.best[1]) if ns.best else none }}
+  - number:
+      - name: 'Windows AAS Audio Output Volume'
+        unique_id: 'windows_aas_audio_output_volume'
+        unit_of_measurement: '%'
+        min: 0
+        max: 100
+        step: 1
+        optimistic: true
+        icon: mdi:volume-high
+        availability: '{% set s = (state_attr(''sensor.windows_aas_audio_output_device'', ''device'') or ''|'').split(''|'')[0] %}{{ s != '''' and states(''sensor.'' ~ s ~ ''_volume'') not in [''unknown'', ''unavailable''] }}'
+        state: '{% set s = (state_attr(''sensor.windows_aas_audio_output_device'', ''device'') or ''|'').split(''|'')[0] %}{{ ((states(''sensor.'' ~ s ~ ''_volume'') | float(0)) * 100) | round(0) if s else none }}'
+        set_value:
+          - action: rest_command.windows_aas_set
+            data:
+              submodel: '{{ (state_attr(''sensor.windows_aas_audio_output_device'', ''device'') or ''|'').split(''|'')[1] }}'
+              path: 'Volume'
+              value: '{{ (value | float(0) / 100) | round(4) }}'
+          - action: homeassistant.update_entity
+            target:
+              entity_id: '{{ ''sensor.'' ~ (state_attr(''sensor.windows_aas_audio_output_device'', ''device'') or ''|'').split(''|'')[0] ~ ''_volume'' }}'
+  - switch:
+      - name: 'Windows AAS Audio Output Mute'
+        unique_id: 'windows_aas_audio_output_mute'
+        optimistic: true
+        icon: '{% set s = (state_attr(''sensor.windows_aas_audio_output_device'', ''device'') or ''|'').split(''|'')[0] %}{{ ''mdi:volume-off'' if s != '''' and states(''sensor.'' ~ s ~ ''_muted'') | lower == ''true'' else ''mdi:volume-high'' }}'
+        availability: '{% set s = (state_attr(''sensor.windows_aas_audio_output_device'', ''device'') or ''|'').split(''|'')[0] %}{{ s != '''' and states(''sensor.'' ~ s ~ ''_muted'') not in [''unknown'', ''unavailable''] }}'
+        state: '{% set s = (state_attr(''sensor.windows_aas_audio_output_device'', ''device'') or ''|'').split(''|'')[0] %}{{ s != '''' and states(''sensor.'' ~ s ~ ''_muted'') | lower == ''true'' }}'
+        turn_on:
+          - action: rest_command.windows_aas_set
+            data:
+              submodel: '{{ (state_attr(''sensor.windows_aas_audio_output_device'', ''device'') or ''|'').split(''|'')[1] }}'
+              path: 'Muted'
+              value: 'true'
+          - action: homeassistant.update_entity
+            target:
+              entity_id: '{{ ''sensor.'' ~ (state_attr(''sensor.windows_aas_audio_output_device'', ''device'') or ''|'').split(''|'')[0] ~ ''_muted'' }}'
+        turn_off:
+          - action: rest_command.windows_aas_set
+            data:
+              submodel: '{{ (state_attr(''sensor.windows_aas_audio_output_device'', ''device'') or ''|'').split(''|'')[1] }}'
+              path: 'Muted'
+              value: 'false'
+          - action: homeassistant.update_entity
+            target:
+              entity_id: '{{ ''sensor.'' ~ (state_attr(''sensor.windows_aas_audio_output_device'', ''device'') or ''|'').split(''|'')[0] ~ ''_muted'' }}'
+  - sensor:
+      - name: 'Windows AAS Audio Input Device'
+        unique_id: 'windows_aas_audio_input_device'
+        icon: mdi:microphone
+        availability: '{{ states(''select.windows_aas_audio_input_set'') not in [''unknown'', ''unavailable''] }}'
+        state: '{{ states(''select.windows_aas_audio_input_set'') }}'
+        attributes:
+          device: |-
+            {%- set m = {'Mikrofon (HD Pro Webcam C920)': [['windows_aas_capture4', 'dXJuOndpbmRvd3MtYWFzOmF2OmF1ZGlvOjQ']], 'Mikrofonarray (Intel® Smart Sound Technologie für digitale Mikrofone)': [['windows_aas_capture5', 'dXJuOndpbmRvd3MtYWFzOmF2OmF1ZGlvOjU']]} -%}
+            {%- set c = m.get(states('select.windows_aas_audio_input_set'), []) -%}
+            {%- set ns = namespace(best=none, t='') -%}
+            {%- for x in c -%}{%- set t = states('sensor.' ~ x[0] ~ '_lastupdate') -%}{%- if ns.best is none or t > ns.t -%}{%- set ns.best = x -%}{%- set ns.t = t -%}{%- endif -%}{%- endfor -%}
+            {{ (ns.best[0] ~ '|' ~ ns.best[1]) if ns.best else none }}
+  - number:
+      - name: 'Windows AAS Audio Input Volume'
+        unique_id: 'windows_aas_audio_input_volume'
+        unit_of_measurement: '%'
+        min: 0
+        max: 100
+        step: 1
+        optimistic: true
+        icon: mdi:volume-high
+        availability: '{% set s = (state_attr(''sensor.windows_aas_audio_input_device'', ''device'') or ''|'').split(''|'')[0] %}{{ s != '''' and states(''sensor.'' ~ s ~ ''_volume'') not in [''unknown'', ''unavailable''] }}'
+        state: '{% set s = (state_attr(''sensor.windows_aas_audio_input_device'', ''device'') or ''|'').split(''|'')[0] %}{{ ((states(''sensor.'' ~ s ~ ''_volume'') | float(0)) * 100) | round(0) if s else none }}'
+        set_value:
+          - action: rest_command.windows_aas_set
+            data:
+              submodel: '{{ (state_attr(''sensor.windows_aas_audio_input_device'', ''device'') or ''|'').split(''|'')[1] }}'
+              path: 'Volume'
+              value: '{{ (value | float(0) / 100) | round(4) }}'
+          - action: homeassistant.update_entity
+            target:
+              entity_id: '{{ ''sensor.'' ~ (state_attr(''sensor.windows_aas_audio_input_device'', ''device'') or ''|'').split(''|'')[0] ~ ''_volume'' }}'
+  - switch:
+      - name: 'Windows AAS Audio Input Mute'
+        unique_id: 'windows_aas_audio_input_mute'
+        optimistic: true
+        icon: '{% set s = (state_attr(''sensor.windows_aas_audio_input_device'', ''device'') or ''|'').split(''|'')[0] %}{{ ''mdi:microphone-off'' if s != '''' and states(''sensor.'' ~ s ~ ''_muted'') | lower == ''true'' else ''mdi:microphone'' }}'
+        availability: '{% set s = (state_attr(''sensor.windows_aas_audio_input_device'', ''device'') or ''|'').split(''|'')[0] %}{{ s != '''' and states(''sensor.'' ~ s ~ ''_muted'') not in [''unknown'', ''unavailable''] }}'
+        state: '{% set s = (state_attr(''sensor.windows_aas_audio_input_device'', ''device'') or ''|'').split(''|'')[0] %}{{ s != '''' and states(''sensor.'' ~ s ~ ''_muted'') | lower == ''true'' }}'
+        turn_on:
+          - action: rest_command.windows_aas_set
+            data:
+              submodel: '{{ (state_attr(''sensor.windows_aas_audio_input_device'', ''device'') or ''|'').split(''|'')[1] }}'
+              path: 'Muted'
+              value: 'true'
+          - action: homeassistant.update_entity
+            target:
+              entity_id: '{{ ''sensor.'' ~ (state_attr(''sensor.windows_aas_audio_input_device'', ''device'') or ''|'').split(''|'')[0] ~ ''_muted'' }}'
+        turn_off:
+          - action: rest_command.windows_aas_set
+            data:
+              submodel: '{{ (state_attr(''sensor.windows_aas_audio_input_device'', ''device'') or ''|'').split(''|'')[1] }}'
+              path: 'Muted'
+              value: 'false'
+          - action: homeassistant.update_entity
+            target:
+              entity_id: '{{ ''sensor.'' ~ (state_attr(''sensor.windows_aas_audio_input_device'', ''device'') or ''|'').split(''|'')[0] ~ ''_muted'' }}'
   - number:
       - name: 'Windows AAS Render1 Volume Set'
         unique_id: 'windows_aas_render1_volume_set'

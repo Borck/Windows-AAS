@@ -68,19 +68,15 @@ views:
           - entity: sensor.windows_aas_display_status
             name: Letztes Ergebnis
 
-  - title: Windows
-    path: windows
-    icon: mdi:microsoft-windows
+  - title: Bildschirme
+    path: bildschirme
+    icon: mdi:monitor-multiple
     cards:
       - type: markdown
         content: |
-          ## Windows-PC
-          Einstellungen werden über die AAS an den PC übergeben. Es dauert etwa 10–25 Sekunden,
+          ## Bildschirme
+          Einstellungen werden über die AAS an den PC übergeben. Es dauert einige Sekunden,
           bis Windows sie übernommen hat; danach zeigt die Karte den tatsächlich gesetzten Wert.
-
-      - type: markdown
-        title: Bildschirme
-        content: Anordnung der Bildschirme (Hauptbildschirm heller).
 
       - type: markdown
         content: |
@@ -139,103 +135,35 @@ views:
           - entity: sensor.windows_aas_monitor3_lastupdate
             name: Zuletzt aktualisiert
 
-      - type: markdown
-        title: Audioausgabe
-        content: 'Wiedergabegeräte – Lautstärke und Stummschaltung.'
-
+  - title: Audio
+    path: audio
+    icon: mdi:volume-high
+    cards:
       - type: entities
-        title: Standard-Wiedergabegerät
+        title: Wiedergabe
         show_header_toggle: false
         entities:
           - entity: select.windows_aas_audio_output_set
             name: Ausgabe
-          - entity: sensor.windows_aas_audio_routing
-            name: Letztes Ergebnis
-
-      - type: entities
-        title: 'EA244WMi (NVIDIA High Definition Audio)'
-        show_header_toggle: false
-        entities:
-          - entity: number.windows_aas_render1_volume_set
+          - entity: number.windows_aas_audio_output_volume
             name: Lautstärke
-          - entity: switch.windows_aas_render1_mute
+          - entity: switch.windows_aas_audio_output_mute
             name: Stumm
-          - entity: sensor.windows_aas_render1_state
-            name: Status
-          - entity: sensor.windows_aas_render1_format
-            name: Format
-          - entity: sensor.windows_aas_render1_lastupdate
-            name: Zuletzt aktualisiert
 
       - type: entities
-        title: 'Kopfhörer (KT USB Audio)'
-        show_header_toggle: false
-        entities:
-          - entity: number.windows_aas_render2_volume_set
-            name: Lautstärke
-          - entity: switch.windows_aas_render2_mute
-            name: Stumm
-          - entity: sensor.windows_aas_render2_state
-            name: Status
-          - entity: sensor.windows_aas_render2_format
-            name: Format
-          - entity: sensor.windows_aas_render2_lastupdate
-            name: Zuletzt aktualisiert
-
-      - type: entities
-        title: 'Lautsprecher (Realtek(R) Audio)'
-        show_header_toggle: false
-        entities:
-          - entity: number.windows_aas_render3_volume_set
-            name: Lautstärke
-          - entity: switch.windows_aas_render3_mute
-            name: Stumm
-          - entity: sensor.windows_aas_render3_state
-            name: Status
-          - entity: sensor.windows_aas_render3_format
-            name: Format
-          - entity: sensor.windows_aas_render3_lastupdate
-            name: Zuletzt aktualisiert
-
-      - type: markdown
-        title: Audioeingabe
-        content: 'Aufnahmegeräte – Pegel und Stummschaltung.'
-
-      - type: entities
-        title: Standard-Aufnahmegerät
+        title: Aufnahme
         show_header_toggle: false
         entities:
           - entity: select.windows_aas_audio_input_set
             name: Eingabe
+          - entity: number.windows_aas_audio_input_volume
+            name: Lautstärke
+          - entity: switch.windows_aas_audio_input_mute
+            name: Stumm
+
+      - type: entities
+        title: Letztes Ergebnis
+        show_header_toggle: false
+        entities:
           - entity: sensor.windows_aas_audio_routing
-            name: Letztes Ergebnis
-
-      - type: entities
-        title: 'Mikrofon (HD Pro Webcam C920)'
-        show_header_toggle: false
-        entities:
-          - entity: number.windows_aas_capture4_volume_set
-            name: Lautstärke
-          - entity: switch.windows_aas_capture4_mute
-            name: Stumm
-          - entity: sensor.windows_aas_capture4_state
-            name: Status
-          - entity: sensor.windows_aas_capture4_format
-            name: Format
-          - entity: sensor.windows_aas_capture4_lastupdate
-            name: Zuletzt aktualisiert
-
-      - type: entities
-        title: 'Mikrofonarray (Intel® Smart Sound Technologie für digitale Mikrofone)'
-        show_header_toggle: false
-        entities:
-          - entity: number.windows_aas_capture5_volume_set
-            name: Lautstärke
-          - entity: switch.windows_aas_capture5_mute
-            name: Stumm
-          - entity: sensor.windows_aas_capture5_state
-            name: Status
-          - entity: sensor.windows_aas_capture5_format
-            name: Format
-          - entity: sensor.windows_aas_capture5_lastupdate
-            name: Zuletzt aktualisiert
+            name: PC
