@@ -182,9 +182,10 @@ Volume and mute of each device were already there (`number.…_volume_set`, `swi
 **Audio input** — the same is generated for recording devices as soon as the PC publishes
 `Inputs` (JSON list like `Outputs`) and `SetDefaultInput` (write: text, same rules as
 `SetDefaultOutput`) in `urn:windows-aas:av:audiorouting`: `select.windows_aas_audio_input_set`,
-`rest_command.windows_aas_set_default_input` and a card *Standard-Aufnahmegerät*. The service does not
-publish them yet (it only knows playback devices), so re-run the generator once it does;
-`sample-submodels.json` already contains both so the generated sample shows them.
+`rest_command.windows_aas_set_default_input` and a card *Standard-Aufnahmegerät*. The service publishes
+both from commit `7bc1102` of the display branch on (installed 11 Dec; before that it only knew
+playback devices, and the generator leaves the input out when the elements are missing). `Status` is
+shared by both directions: it shows the result of the last switch, input or output.
 
 Per display: `match` (part of the monitor name or hardware id, case-insensitive, or
 `@internal` for the laptop panel), `primary`, `orientation` (`landscape`, `portrait`,
