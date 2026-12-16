@@ -135,6 +135,26 @@ views:
           - entity: sensor.windows_aas_monitor3_lastupdate
             name: Zuletzt aktualisiert
 
+
+      - type: button
+        entity: button.windows_aas_restart_video_drivers
+        name: 'Grafiktreiber neu starten'
+        icon: mdi:monitor-shimmer
+        show_state: false
+        tap_action:
+          action: perform-action
+          perform_action: button.press
+          target:
+            entity_id: button.windows_aas_restart_video_drivers
+          confirmation:
+            text: 'Grafiktreiber neu starten? Die Bildschirme werden einige Sekunden dunkel, ein Vollbildspiel kann dabei beendet werden; die Anordnung wird danach wiederhergestellt.'
+
+      - type: entities
+        show_header_toggle: false
+        entities:
+          - entity: sensor.windows_aas_drivers
+            name: Letzter Neustart
+
   - title: Audio
     path: audio
     icon: mdi:volume-high
@@ -167,3 +187,254 @@ views:
         entities:
           - entity: sensor.windows_aas_audio_routing
             name: PC
+
+      - type: button
+        entity: button.windows_aas_restart_audio_drivers
+        name: 'Audiotreiber neu starten'
+        icon: mdi:speaker-wireless
+        show_state: false
+        tap_action:
+          action: perform-action
+          perform_action: button.press
+          target:
+            entity_id: button.windows_aas_restart_audio_drivers
+          confirmation:
+            text: 'Audiotreiber neu starten? Ton und Standardgeräte fehlen für einige Sekunden (alle Audiogeräte, auch virtuelle).'
+
+      - type: entities
+        show_header_toggle: false
+        entities:
+          - entity: sensor.windows_aas_drivers
+            name: Letzter Neustart
+
+  - title: Bluetooth
+    path: bluetooth
+    icon: mdi:bluetooth
+    cards:
+      - type: markdown
+        title: Geräte
+        content: |
+          {% set raw = ((state_attr('sensor.windows_aas_bluetooth', 'submodelElements') or []) | selectattr('idShort','eq','Devices') | map(attribute='value') | first | default('')) %}
+          {% set devs = ((raw | from_json) if raw else []) %}
+          {% if devs %}
+          | Gerät | Art | Funk | Status | Zuletzt benutzt |
+          |---|---|---|---|---|
+          {% for d in devs %}| {{ d.name }} | {{ d.type }} | {{ 'LE' if d.transport == 'le' else 'Classic' }} | {{ 'verbunden' if d.connected else 'getrennt' }} | {{ (d.lastUsed | as_datetime | as_local).strftime('%d.%m. %H:%M') if d.lastUsed else '' }} |
+          {% endfor %}
+          {% else %}Keine gekoppelten Geräte.{% endif %}
+
+          {% set raw = ((state_attr('sensor.windows_aas_bluetooth', 'submodelElements') or []) | selectattr('idShort','eq','Found') | map(attribute='value') | first | default('')) %}
+          {% set devs = ((raw | from_json) if raw else []) %}
+          {% if devs %}
+          **Gefunden (noch nicht gekoppelt):** {{ devs | map(attribute='name') | join(', ') }}
+          {% endif %}
+
+      - type: entities
+        title: Gekoppeltes Gerät
+        show_header_toggle: false
+        entities:
+          - entity: select.windows_aas_bluetooth_device_select
+            name: Gerät
+      - type: grid
+        columns: 3
+        square: false
+        cards:
+          - type: button
+            entity: button.windows_aas_bluetooth_connect
+            name: Verbinden
+            icon: mdi:bluetooth-connect
+            show_state: false
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.windows_aas_bluetooth_connect
+          - type: button
+            entity: button.windows_aas_bluetooth_disconnect
+            name: Trennen
+            icon: mdi:bluetooth-off
+            show_state: false
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.windows_aas_bluetooth_disconnect
+          - type: button
+            entity: button.windows_aas_bluetooth_remove
+            name: Entfernen
+            icon: mdi:delete
+            show_state: false
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.windows_aas_bluetooth_remove
+              confirmation:
+                text: 'Die Kopplung dieses Geräts wirklich entfernen? Es muss danach neu gekoppelt werden.'
+
+      - type: entities
+        title: Neues Gerät koppeln
+        show_header_toggle: false
+        entities:
+          - entity: button.windows_aas_bluetooth_scan
+            name: Geräte suchen
+            action_name: Suchen
+          - entity: select.windows_aas_bluetooth_found_select
+            name: Gefunden
+          - entity: button.windows_aas_bluetooth_pair
+            name: Ausgewähltes Gerät koppeln
+            action_name: Koppeln
+
+
+      - type: conditional
+        conditions:
+          - condition: state
+            entity: sensor.windows_aas_bluetooth_pairing
+            state_not: keine Anfrage
+          - condition: state
+            entity: sensor.windows_aas_bluetooth_pairing
+            state_not: unavailable
+        card:
+          type: entities
+          title: Das Gerät fragt nach
+          show_header_toggle: false
+          entities:
+            - entity: sensor.windows_aas_bluetooth_pairing
+              name: Anfrage
+            - entity: button.windows_aas_bluetooth_pair_yes
+              name: Der Code stimmt überein
+              action_name: Bestätigen
+            - entity: input_text.windows_aas_bluetooth_pin
+              name: PIN
+            - entity: button.windows_aas_bluetooth_pair_pin
+              name: PIN senden
+              action_name: Senden
+            - entity: button.windows_aas_bluetooth_pair_no
+              name: Kopplung abbrechen
+              action_name: Ablehnen
+
+      - type: markdown
+        content: |
+          Das Gerät muss im Kopplungsmodus sein, die Suche dauert etwa 10 s.
+
+          **Ergebnis:** {{ states('sensor.windows_aas_bluetooth') }}
+
+  - title: PC
+    path: pc
+    icon: mdi:power
+    cards:
+      - type: markdown
+        content: |
+          ## PC
+          Herunterfahren und Neustart laufen mit der eingestellten Verzögerung, in der
+          *Abbrechen* noch möglich ist. Standby und Ruhezustand sind erst über Wake-on-LAN
+          oder die Tastatur wieder zu wecken.
+          Geplant: **{{ states('sensor.windows_aas_power_pending') }}**
+
+      - type: grid
+        columns: 2
+        square: false
+        cards:
+          - type: button
+            entity: button.windows_aas_power_shutdown
+            name: 'Herunterfahren'
+            icon: mdi:power
+            show_state: false
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.windows_aas_power_shutdown
+              confirmation:
+                text: 'Herunterfahren? Der PC führt das nach der Verzögerung aus.'
+          - type: button
+            entity: button.windows_aas_power_restart
+            name: 'Neu starten'
+            icon: mdi:restart
+            show_state: false
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.windows_aas_power_restart
+              confirmation:
+                text: 'Neu starten? Der PC führt das nach der Verzögerung aus.'
+          - type: button
+            entity: button.windows_aas_power_sleep
+            name: 'Standby'
+            icon: mdi:power-sleep
+            show_state: false
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.windows_aas_power_sleep
+              confirmation:
+                text: 'Standby? Der PC führt das nach der Verzögerung aus.'
+          - type: button
+            entity: button.windows_aas_power_hibernate
+            name: 'Ruhezustand'
+            icon: mdi:sleep
+            show_state: false
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.windows_aas_power_hibernate
+              confirmation:
+                text: 'Ruhezustand? Der PC führt das nach der Verzögerung aus.'
+          - type: button
+            entity: button.windows_aas_power_lock
+            name: 'Sperren'
+            icon: mdi:lock
+            show_state: false
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.windows_aas_power_lock
+          - type: button
+            entity: button.windows_aas_power_signout
+            name: 'Abmelden'
+            icon: mdi:logout
+            show_state: false
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.windows_aas_power_signout
+              confirmation:
+                text: 'Abmelden? Der PC führt das nach der Verzögerung aus.'
+          - type: button
+            entity: button.windows_aas_power_cancel
+            name: 'Abbrechen'
+            icon: mdi:cancel
+            show_state: false
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.windows_aas_power_cancel
+          - type: button
+            entity: button.wake_on_lan_98_bb_1e_1f_56_6a
+            name: PC starten (Wake-on-LAN)
+            icon: mdi:power-plug
+            show_state: false
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.wake_on_lan_98_bb_1e_1f_56_6a
+
+      - type: entities
+        title: Verzögerung und Ergebnis
+        show_header_toggle: false
+        entities:
+          - entity: number.windows_aas_power_delay
+            name: Verzögerung (s)
+          - entity: sensor.windows_aas_power
+            name: Letztes Ergebnis
+          - entity: sensor.windows_aas_power_pending
+            name: Geplant
+          - entity: sensor.windows_aas_power_last_boot
+            name: Zuletzt gestartet

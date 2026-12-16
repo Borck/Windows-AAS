@@ -592,6 +592,162 @@
           "value": "2026-12-11T08:59:48Z"
         }
       ]
+    },
+    {
+      "modelType": "Submodel",
+      "kind": "Instance",
+      "id": "urn:windows-aas:power",
+      "idShort": "Power",
+      "submodelElements": [
+        {
+          "modelType": "Property",
+          "idShort": "Action",
+          "valueType": "xs:string",
+          "value": ""
+        },
+        {
+          "modelType": "Property",
+          "idShort": "DelaySeconds",
+          "valueType": "xs:integer",
+          "value": "15"
+        },
+        {
+          "modelType": "Property",
+          "idShort": "Actions",
+          "valueType": "xs:string",
+          "value": "[\"Shutdown\",\"Restart\",\"Sleep\",\"Hibernate\",\"Lock\",\"SignOut\",\"Cancel\"]"
+        },
+        {
+          "modelType": "Property",
+          "idShort": "Status",
+          "valueType": "xs:string",
+          "value": "Restart in 15 s"
+        },
+        {
+          "modelType": "Property",
+          "idShort": "Pending",
+          "valueType": "xs:string",
+          "value": "Restart at 2026-12-11T14:30:00Z"
+        },
+        {
+          "modelType": "Property",
+          "idShort": "LastBoot",
+          "valueType": "xs:string",
+          "value": "2026-12-11T06:02:11Z"
+        },
+        {
+          "modelType": "Property",
+          "idShort": "LastUpdate",
+          "valueType": "xs:string",
+          "value": "2026-12-11T14:29:45Z"
+        }
+      ]
+    },
+    {
+      "modelType": "Submodel",
+      "kind": "Instance",
+      "id": "urn:windows-aas:bluetooth",
+      "idShort": "Bluetooth",
+      "submodelElements": [
+        {
+          "modelType": "Property",
+          "idShort": "Devices",
+          "valueType": "xs:string",
+          "value": "[{\"name\":\"WH-1000XM4\",\"address\":\"A1B2C3D4E5F6\",\"connected\":true,\"paired\":true,\"type\":\"audio\",\"transport\":\"classic\",\"lastSeen\":\"2026-12-11T14:00:00Z\",\"lastUsed\":\"2026-12-11T14:00:00Z\"},{\"name\":\"MX Keys\",\"address\":\"112233445566\",\"connected\":false,\"paired\":true,\"type\":\"input\",\"transport\":\"le\",\"lastSeen\":\"\",\"lastUsed\":\"\"}]"
+        },
+        {
+          "modelType": "Property",
+          "idShort": "Found",
+          "valueType": "xs:string",
+          "value": "[{\"name\":\"JBL Flip 6\",\"address\":\"AABBCCDDEEFF\",\"connected\":false,\"paired\":false,\"type\":\"audio\",\"transport\":\"classic\",\"lastSeen\":\"2026-12-11T14:05:00Z\",\"lastUsed\":\"\"}]"
+        },
+        {
+          "modelType": "Property",
+          "idShort": "Connect",
+          "valueType": "xs:string",
+          "value": ""
+        },
+        {
+          "modelType": "Property",
+          "idShort": "Disconnect",
+          "valueType": "xs:string",
+          "value": ""
+        },
+        {
+          "modelType": "Property",
+          "idShort": "Remove",
+          "valueType": "xs:string",
+          "value": ""
+        },
+        {
+          "modelType": "Property",
+          "idShort": "Scan",
+          "valueType": "xs:string",
+          "value": ""
+        },
+        {
+          "modelType": "Property",
+          "idShort": "Pair",
+          "valueType": "xs:string",
+          "value": ""
+        },
+        {
+          "modelType": "Property",
+          "idShort": "PairingPrompt",
+          "valueType": "xs:string",
+          "value": ""
+        },
+        {
+          "modelType": "Property",
+          "idShort": "PairingResponse",
+          "valueType": "xs:string",
+          "value": ""
+        },
+        {
+          "modelType": "Property",
+          "idShort": "Status",
+          "valueType": "xs:string",
+          "value": "Connected: WH-1000XM4"
+        },
+        {
+          "modelType": "Property",
+          "idShort": "LastUpdate",
+          "valueType": "xs:string",
+          "value": "2026-12-11T14:05:10Z"
+        }
+      ]
+    },
+    {
+      "modelType": "Submodel",
+      "kind": "Instance",
+      "id": "urn:windows-aas:av:drivers",
+      "idShort": "Drivers",
+      "submodelElements": [
+        {
+          "modelType": "Property",
+          "idShort": "Restart",
+          "valueType": "xs:string",
+          "value": ""
+        },
+        {
+          "modelType": "Property",
+          "idShort": "Status",
+          "valueType": "xs:string",
+          "value": "Video drivers restarted (1 device, 6 s)"
+        },
+        {
+          "modelType": "Property",
+          "idShort": "Devices",
+          "valueType": "xs:string",
+          "value": "[{\"name\":\"NVIDIA GeForce RTX\",\"class\":\"Display\",\"instanceId\":\"PCI\\\\VEN_10DE\",\"status\":\"OK\"}]"
+        },
+        {
+          "modelType": "Property",
+          "idShort": "LastUpdate",
+          "valueType": "xs:string",
+          "value": "2026-12-11T14:06:00Z"
+        }
+      ]
     }
   ]
 }

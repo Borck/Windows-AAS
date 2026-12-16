@@ -123,6 +123,41 @@ $routingB64 = ConvertTo-Base64Url $routingId
 $routingNames = @(if ($routingSm) { $routingSm.submodelElements | ForEach-Object { $_.idShort } })
 $hasOutputs = ($routingNames -contains "Outputs") -and ($routingNames -contains "SetDefaultOutput")
 $hasInputs = ($routingNames -contains "Inputs") -and ($routingNames -contains "SetDefaultInput")
+# Power control (opt-in plugin of the service): actions such as shutdown or restart.
+$powerId = "urn:windows-aas:power"
+$powerSm = $all | Where-Object { $_.id -eq $powerId } | Select-Object -First 1
+$powerB64 = ConvertTo-Base64Url $powerId
+$powerNames = @(if ($powerSm) { $powerSm.submodelElements | ForEach-Object { $_.idShort } })
+$hasPower = ($powerNames -contains "Action") -and ($powerNames -contains "Actions")
+# Button per action: Windows-AAS action word, entity suffix, label, icon, ask before sending.
+$powerActions = @(
+  @{ Action = "Shutdown";  Slug = "shutdown";  Label = "Herunterfahren"; Icon = "mdi:power";          Confirm = $true },
+  @{ Action = "Restart";   Slug = "restart";   Label = "Neu starten";    Icon = "mdi:restart";        Confirm = $true },
+  @{ Action = "Sleep";     Slug = "sleep";     Label = "Standby";        Icon = "mdi:power-sleep";    Confirm = $true },
+  @{ Action = "Hibernate"; Slug = "hibernate"; Label = "Ruhezustand";    Icon = "mdi:sleep";          Confirm = $true },
+  @{ Action = "Lock";      Slug = "lock";      Label = "Sperren";        Icon = "mdi:lock";           Confirm = $false },
+  @{ Action = "SignOut";   Slug = "signout";   Label = "Abmelden";       Icon = "mdi:logout";         Confirm = $true },
+  @{ Action = "Cancel";    Slug = "cancel";    Label = "Abbrechen";      Icon = "mdi:cancel";         Confirm = $false })
+
+# Bluetooth (opt-in plugin of the service): list, connect, disconnect, remove, scan and pair.
+$btId = "urn:windows-aas:bluetooth"
+$btSm = $all | Where-Object { $_.id -eq $btId } | Select-Object -First 1
+$btB64 = ConvertTo-Base64Url $btId
+$btNames = @(if ($btSm) { $btSm.submodelElements | ForEach-Object { $_.idShort } })
+$hasBt = ($btNames -contains "Devices") -and ($btNames -contains "Connect")
+# Pairing questions of the device (compare a code, type a PIN): the plugin reports them in PairingPrompt
+# and takes the answer in PairingResponse.
+$hasPairing = $hasBt -and ($btNames -contains "PairingPrompt") -and ($btNames -contains "PairingResponse")
+
+# Driver restart (AV plugin): restarts the video and/or audio drivers of the PC.
+$drvId = "urn:windows-aas:av:drivers"
+$drvSm = $all | Where-Object { $_.id -eq $drvId } | Select-Object -First 1
+$drvB64 = ConvertTo-Base64Url $drvId
+$drvNames = @(if ($drvSm) { $drvSm.submodelElements | ForEach-Object { $_.idShort } })
+$hasDrivers = ($drvNames -contains "Restart")
+$driverScopes = @(
+  @{ Scope = "Video"; Slug = "video"; Label = "Grafiktreiber neu starten"; Icon = "mdi:monitor-shimmer";  Warn = "Die Bildschirme werden einige Sekunden dunkel, ein Vollbildspiel kann dabei beendet werden; die Anordnung wird danach wiederhergestellt." },
+  @{ Scope = "Audio"; Slug = "audio"; Label = "Audiotreiber neu starten";  Icon = "mdi:speaker-wireless"; Warn = "Ton und Standardgeräte fehlen für einige Sekunden (alle Audiogeräte, auch virtuelle)." })
 
 # Entity-id friendly form of a scene name; falls back to its position.
 function Get-SceneSlug([string] $name, [int] $index) {
@@ -250,6 +285,39 @@ Add "    content_type: application/json"
 Add "    payload: $(Q '"{{ match }}"')"
 Add "    timeout: 10"
 Add ""
+if ($hasPower) {
+  Add "# Power control: the PC runs the action (shutdown, restart, sleep, ...) once it sees the text."
+  Add "  windows_aas_power_action:"
+  Add "    url: $(Q "$EnvironmentUrl/submodels/$powerB64/submodel-elements/Action/`$value")"
+  foreach ($l in (Get-AuthLines 4)) { Add $l }
+  Add "    method: patch"
+  Add "    content_type: application/json"
+  Add "    payload: $(Q '"{{ action }}"')"
+  Add "    timeout: 10"
+  Add ""
+}
+if ($hasDrivers) {
+  Add "# Driver restart: Video, Audio or All."
+  Add "  windows_aas_restart_drivers:"
+  Add "    url: $(Q "$EnvironmentUrl/submodels/$drvB64/submodel-elements/Restart/`$value")"
+  foreach ($l in (Get-AuthLines 4)) { Add $l }
+  Add "    method: patch"
+  Add "    content_type: application/json"
+  Add "    payload: $(Q '"{{ scope }}"')"
+  Add "    timeout: 10"
+  Add ""
+}
+if ($hasBt) {
+  Add "# Bluetooth: write a device (name or address) to Connect, Disconnect, Remove or Pair, or any text to Scan."
+  Add "  windows_aas_bluetooth_write:"
+  Add "    url: $(Q "$EnvironmentUrl/submodels/$btB64/submodel-elements/{{ element }}/`$value")"
+  foreach ($l in (Get-AuthLines 4)) { Add $l }
+  Add "    method: patch"
+  Add "    content_type: application/json"
+  Add "    payload: $(Q '"{{ value }}"')"
+  Add "    timeout: 10"
+  Add ""
+}
 if ($hasInputs) {
   Add "# Same for the recording devices: the default input (microphone)."
   Add "  windows_aas_set_default_input:"
@@ -299,6 +367,59 @@ if ($hasOutputs -or $hasInputs) {
   Add "        value_template: $(Q "{{ ((value_json.submodelElements | selectattr('idShort','eq','Status') | first).value or 'Noch nichts umgeschaltet') | truncate(250, true, '') }}")"
   Add "        json_attributes:"
   Add "          - submodelElements"
+}
+
+# Driver restart: the PC's answer.
+if ($hasDrivers) {
+  Add "  - resource: $(Q "$EnvironmentUrl/submodels/$drvB64")"
+  foreach ($l in (Get-AuthLines 4)) { Add $l }
+  Add "    scan_interval: $ScanInterval"
+  Add "    timeout: 10"
+  Add "    sensor:"
+  Add "      - name: 'Windows AAS Drivers'"
+  Add "        unique_id: 'windows_aas_drivers'"
+  Add "        icon: mdi:chip"
+  Add "        value_template: $(Q "{{ ((value_json.submodelElements | selectattr('idShort','eq','Status') | first).value or 'Noch nichts neu gestartet') | truncate(250, true, '') }}")"
+}
+
+# Bluetooth: Status as the state, the device lists stay in an attribute.
+if ($hasBt) {
+  Add "  - resource: $(Q "$EnvironmentUrl/submodels/$btB64")"
+  foreach ($l in (Get-AuthLines 4)) { Add $l }
+  Add "    scan_interval: $ScanInterval"
+  Add "    timeout: 10"
+  Add "    sensor:"
+  Add "      - name: 'Windows AAS Bluetooth'"
+  Add "        unique_id: 'windows_aas_bluetooth'"
+  Add "        icon: mdi:bluetooth"
+  Add "        value_template: $(Q "{{ ((value_json.submodelElements | selectattr('idShort','eq','Status') | first).value or 'Noch nichts angefordert') | truncate(250, true, '') }}")"
+  Add "        json_attributes:"
+  Add "          - submodelElements"
+}
+
+# Power control: Status as the state (the elements stay in an attribute), Pending and LastBoot
+# as sensors of their own.
+if ($hasPower) {
+  Add "  - resource: $(Q "$EnvironmentUrl/submodels/$powerB64")"
+  foreach ($l in (Get-AuthLines 4)) { Add $l }
+  Add "    scan_interval: $ScanInterval"
+  Add "    timeout: 10"
+  Add "    sensor:"
+  Add "      - name: 'Windows AAS Power'"
+  Add "        unique_id: 'windows_aas_power'"
+  Add "        icon: mdi:power"
+  Add "        value_template: $(Q "{{ ((value_json.submodelElements | selectattr('idShort','eq','Status') | first).value or 'Noch nichts angefordert') | truncate(250, true, '') }}")"
+  Add "        json_attributes:"
+  Add "          - submodelElements"
+  Add "      - name: 'Windows AAS Power Pending'"
+  Add "        unique_id: 'windows_aas_power_pending'"
+  Add "        icon: mdi:timer-sand"
+  Add "        value_template: $(Q "{{ (value_json.submodelElements | selectattr('idShort','eq','Pending') | first).value or 'nichts geplant' }}")"
+  Add "      - name: 'Windows AAS Power Last Boot'"
+  Add "        unique_id: 'windows_aas_power_lastboot'"
+  Add "        icon: mdi:clock-start"
+  Add "        device_class: timestamp"
+  Add "        value_template: $(Q (Elem "LastBoot"))"
 }
 Add ""
 
@@ -394,6 +515,17 @@ function Add-ApplyCall($scene, [int] $indent, [int] $index) {
   Add "$pad- action: script.turn_on"
   Add "$pad  target:"
   Add "$pad    entity_id: script.windows_aas_szene_$(Get-SceneSlug $scene.Name $index)"
+}
+
+if ($hasPairing) {
+  Add "# The PIN of a Bluetooth pairing, typed in the dashboard when the device asks for one."
+  Add "input_text:"
+  Add "  windows_aas_bluetooth_pin:"
+  Add "    name: 'Windows AAS Bluetooth PIN'"
+  Add "    icon: mdi:form-textbox-password"
+  Add "    max: 16"
+  Add "    mode: text"
+  Add ""
 }
 
 Add "script:"
@@ -571,6 +703,177 @@ function Add-RoutingDevice([string] $kind, $devs, [string] $select, [string] $ic
 }
 if ($hasOutputs -and $render.Count -gt 0) { Add-RoutingDevice "Output" $render "select.windows_aas_audio_output_set" "mdi:volume-high" "mdi:volume-off" }
 if ($hasInputs -and $capture.Count -gt 0) { Add-RoutingDevice "Input" $capture "select.windows_aas_audio_input_set" "mdi:microphone" "mdi:microphone-off" }
+
+# Power control: one button per action (only offered while the PC lists it in Actions) and the
+# delay of Shutdown and Restart. The dashboard asks before the harmful ones.
+if ($hasPower) {
+  $powerEls = "state_attr('sensor.windows_aas_power', 'submodelElements') or []"
+  $powerOk = "states('sensor.windows_aas_power') not in ['unknown', 'unavailable']"
+  Add "  - button:"
+  foreach ($a in $powerActions) {
+    Add "      - name: $(Q "Windows AAS Power $($a.Action)")"
+    Add "        unique_id: $(Q "windows_aas_power_$($a.Slug)")"
+    Add "        icon: $($a.Icon)"
+    $quoted = '"' + $a.Action + '"'
+    $offered = "{{ '$quoted' in (($powerEls) | selectattr('idShort','eq','Actions') | map(attribute='value') | first | default('')) }}"
+    Add "        availability: $(Q $offered)"
+    Add "        press:"
+    Add "          - action: rest_command.windows_aas_power_action"
+    Add "            data:"
+    Add "              action: $(Q $a.Action)"
+    Add "          - delay: '00:00:03'"
+    Add "          - action: homeassistant.update_entity"
+    Add "            target:"
+    Add "              entity_id:"
+    Add "                - sensor.windows_aas_power"
+    Add "                - sensor.windows_aas_power_pending"
+  }
+  Add "  - number:"
+  Add "      - name: 'Windows AAS Power Delay'"
+  Add "        unique_id: 'windows_aas_power_delay'"
+  Add "        unit_of_measurement: 's'"
+  Add "        min: 5"
+  Add "        max: 3600"
+  Add "        step: 5"
+  Add "        optimistic: true"
+  Add "        icon: mdi:timer-outline"
+  Add "        availability: $(Q "{{ $powerOk }}")"
+  Add "        state: $(Q "{{ (($powerEls) | selectattr('idShort','eq','DelaySeconds') | map(attribute='value') | first | default(15)) | int(15) }}")"
+  Add "        set_value:"
+  Add "          - action: rest_command.windows_aas_set"
+  Add "            data:"
+  Add "              submodel: $(Q $powerB64)"
+  Add "              path: 'DelaySeconds'"
+  Add "              value: $(Q "{{ value | int(15) }}")"
+  Add "          - action: homeassistant.update_entity"
+  Add "            target:"
+  Add "              entity_id: sensor.windows_aas_power"
+}
+
+if ($hasDrivers) {
+  Add "  - button:"
+  foreach ($s in $driverScopes) {
+    Add "      - name: $(Q "Windows AAS Restart $($s.Scope) Drivers")"
+    Add "        unique_id: $(Q "windows_aas_restart_$($s.Slug)_drivers")"
+    Add "        icon: $($s.Icon)"
+    Add "        availability: $(Q "{{ states('sensor.windows_aas_drivers') not in ['unknown', 'unavailable'] }}")"
+    Add "        press:"
+    Add "          - action: rest_command.windows_aas_restart_drivers"
+    Add "            data:"
+    Add "              scope: $(Q $s.Scope)"
+    Add "          - delay: '00:00:03'"
+    Add "          - action: homeassistant.update_entity"
+    Add "            target:"
+    Add "              entity_id: sensor.windows_aas_drivers"
+  }
+}
+
+# Bluetooth: pick a paired device (and, after a scan, a found one) in a select; the buttons
+# send its address, which is unambiguous. Names that occur twice get their address appended.
+if ($hasBt) {
+  $btEls = "state_attr('sensor.windows_aas_bluetooth', 'submodelElements') or []"
+  $btOk = "states('sensor.windows_aas_bluetooth') not in ['unknown', 'unavailable']"
+  function Get-BtRead([string] $list) {
+    "{%- set raw = ($btEls) | selectattr('idShort','eq','$list') | map(attribute='value') | first | default('') -%}`n" +
+    "{%- set devs = ((raw | from_json) if raw else []) -%}`n" +
+    "{%- set ns = namespace(labels=[], addr='') -%}`n" +
+    "{%- for d in devs -%}`n" +
+    "  {%- set label = d.name ~ ((' [' ~ d.address ~ ']') if (devs | selectattr('name','eq',d.name) | list | length) > 1 else '') -%}`n" +
+    "  {%- set ns.labels = ns.labels + [label] -%}`n"
+  }
+  function Add-BtLines([string] $text, [int] $indent) {
+    foreach ($line in ($text -split "`n")) { if ($line -ne "") { Add ((" " * $indent) + $line) } }
+  }
+  Add "  - select:"
+  foreach ($spec in @(@{ Name = "Device"; List = "Devices"; Icon = "mdi:bluetooth-connect" }, @{ Name = "Found"; List = "Found"; Icon = "mdi:bluetooth-audio" })) {
+    Add "      - name: $(Q "Windows AAS Bluetooth $($spec.Name) Select")"
+    Add "        unique_id: $(Q "windows_aas_bluetooth_$($spec.Name.ToLowerInvariant())_select")"
+    Add "        icon: $($spec.Icon)"
+    Add "        optimistic: true"
+    Add "        availability: $(Q "{{ $btOk }}")"
+    Add "        options: |-"
+    Add-BtLines ((Get-BtRead $spec.List) + "{%- endfor -%}`n{{ ns.labels }}") 10
+    # Choosing only remembers the device; the buttons act on it.
+    Add "        select_option:"
+    Add "          - delay: '00:00:00'"
+  }
+  Add "  - sensor:"
+  foreach ($spec in @(@{ Name = "Device"; List = "Devices" }, @{ Name = "Found"; List = "Found" })) {
+    $sel = "select.windows_aas_bluetooth_$($spec.Name.ToLowerInvariant())_select"
+    Add "      - name: $(Q "Windows AAS Bluetooth $($spec.Name) Address")"
+    Add "        unique_id: $(Q "windows_aas_bluetooth_$($spec.Name.ToLowerInvariant())_address")"
+    Add "        icon: mdi:identifier"
+    Add "        state: |-"
+    Add-BtLines ((Get-BtRead $spec.List) + "  {%- if states('$sel') == label -%}{%- set ns.addr = d.address -%}{%- endif -%}`n{%- endfor -%}`n{{ ns.addr }}") 10
+  }
+  Add "      - name: 'Windows AAS Bluetooth Connected'"
+  Add "        unique_id: 'windows_aas_bluetooth_connected'"
+  Add "        icon: mdi:bluetooth-connect"
+  Add "        availability: $(Q "{{ $btOk }}")"
+  Add "        state: |-"
+  Add-BtLines ("{%- set raw = ($btEls) | selectattr('idShort','eq','Devices') | map(attribute='value') | first | default('') -%}`n" +
+    "{%- set names = ((raw | from_json) if raw else []) | selectattr('connected') | map(attribute='name') | list -%}`n" +
+    "{{ (names | join(', ') | truncate(250, true, '')) if names else 'keins' }}") 10
+  $kindAttr = "state_attr('sensor.windows_aas_bluetooth_pairing', 'kind')"
+  if ($hasPairing) {
+    # What the device asks while pairing: a code to compare, a PIN to type, or a code to type on the device.
+    $promptRaw = "{%- set raw = ($btEls) | selectattr('idShort','eq','PairingPrompt') | map(attribute='value') | first | default('') -%}`n" +
+      "{%- set p = (raw | from_json) if raw else none -%}`n"
+    Add "      - name: 'Windows AAS Bluetooth Pairing'"
+    Add "        unique_id: 'windows_aas_bluetooth_pairing'"
+    Add "        icon: mdi:bluetooth-connect"
+    Add "        availability: $(Q "{{ $btOk }}")"
+    Add "        state: |-"
+    Add-BtLines ($promptRaw +
+      "{%- if not p -%}keine Anfrage`n" +
+      "{%- elif p.kind == 'ConfirmPinMatch' -%}Code vergleichen: {{ p.pin }} ({{ p.device }})`n" +
+      "{%- elif p.kind == 'ProvidePin' -%}PIN für {{ p.device }} eingeben`n" +
+      "{%- elif p.kind == 'DisplayPin' -%}Am Gerät eintippen: {{ p.pin }} ({{ p.device }})`n" +
+      "{%- else -%}{{ p.hint | default('Anfrage') | truncate(200, true, '') }}`n" +
+      "{%- endif -%}") 10
+    Add "        attributes:"
+    Add "          kind: |-"
+    Add-BtLines ($promptRaw + "{{ p.kind if p else '' }}") 12
+    Add "          device: |-"
+    Add-BtLines ($promptRaw + "{{ p.device if p else '' }}") 12
+    Add "          pin: |-"
+    Add-BtLines ($promptRaw + "{{ p.pin if p else '' }}") 12
+  }
+  Add "  - button:"
+  $btButtons = @(
+    @{ Slug = "scan";       Element = "Scan";       Value = "start"; Icon = "mdi:bluetooth-search"; Addr = $null },
+    @{ Slug = "connect";    Element = "Connect";    Icon = "mdi:bluetooth-connect"; Addr = "sensor.windows_aas_bluetooth_device_address" },
+    @{ Slug = "disconnect"; Element = "Disconnect"; Icon = "mdi:bluetooth-off";     Addr = "sensor.windows_aas_bluetooth_device_address" },
+    @{ Slug = "remove";     Element = "Remove";     Icon = "mdi:delete";  Addr = "sensor.windows_aas_bluetooth_device_address" },
+    @{ Slug = "pair";       Element = "Pair";       Icon = "mdi:bluetooth-audio";   Addr = "sensor.windows_aas_bluetooth_found_address" })
+  if ($hasPairing) {
+    $btButtons += @{ Slug = "pair_yes"; Name = "Pair Yes"; Element = "PairingResponse"; Value = "yes"; Icon = "mdi:check"; Addr = $null; Avail = "$kindAttr == 'ConfirmPinMatch'" }
+    $btButtons += @{ Slug = "pair_no";  Name = "Pair No";  Element = "PairingResponse"; Value = "no";  Icon = "mdi:close"; Addr = $null; Avail = "$kindAttr in ['ConfirmPinMatch', 'ProvidePin']" }
+    $btButtons += @{ Slug = "pair_pin"; Name = "Pair Pin"; Element = "PairingResponse"; ValueExpr ="states('input_text.windows_aas_bluetooth_pin')"; Icon = "mdi:send"; Addr = $null; Avail = "$kindAttr == 'ProvidePin' and states('input_text.windows_aas_bluetooth_pin') not in ['', 'unknown', 'unavailable']" }
+  }
+  foreach ($b in $btButtons) {
+    $btName = if ($b.Name) { $b.Name } else { $b.Element }
+    Add "      - name: $(Q "Windows AAS Bluetooth $btName")"
+    Add "        unique_id: $(Q "windows_aas_bluetooth_$($b.Slug)")"
+    Add "        icon: $($b.Icon)"
+    $availParts = @($btOk)
+    if ($b.Addr) { $availParts += "states('$($b.Addr)') not in ['', 'unknown', 'unavailable']" }
+    if ($b.Avail) { $availParts += $b.Avail }
+    $availExpr = $availParts -join " and "
+    Add "        availability: $(Q "{{ $availExpr }}")"
+    Add "        press:"
+    Add "          - action: rest_command.windows_aas_bluetooth_write"
+    Add "            data:"
+    Add "              element: $(Q $b.Element)"
+    if ($b.ValueExpr) { Add "              value: $(Q "{{ $($b.ValueExpr) }}")" }
+    elseif ($b.Addr) { Add "              value: $(Q "{{ states('$($b.Addr)') }}")" }
+    else { Add "              value: $(Q $b.Value)" }
+    Add "          - delay: '00:00:03'"
+    Add "          - action: homeassistant.update_entity"
+    Add "            target:"
+    Add "              entity_id: sensor.windows_aas_bluetooth"
+  }
+}
 
 if ($audio.Count -gt 0) {
   Add "  - number:"
@@ -813,6 +1116,33 @@ if ($monitors.Count -eq 0) {
 }
 AddD ""
 
+# Card with the driver restart button of one scope.
+function Add-DriverCard([string] $scope) {
+  $s = $driverScopes | Where-Object { $_.Scope -eq $scope } | Select-Object -First 1
+  $entity = "button.windows_aas_restart_$($s.Slug)_drivers"
+  AddD ""
+  AddD "      - type: button"
+  AddD "        entity: $entity"
+  AddD "        name: $(Q $s.Label)"
+  AddD "        icon: $($s.Icon)"
+  AddD "        show_state: false"
+  AddD "        tap_action:"
+  AddD "          action: perform-action"
+  AddD "          perform_action: button.press"
+  AddD "          target:"
+  AddD "            entity_id: $entity"
+  AddD "          confirmation:"
+  AddD "            text: $(Q "$($s.Label)? $($s.Warn)")"
+  AddD ""
+  AddD "      - type: entities"
+  AddD "        show_header_toggle: false"
+  AddD "        entities:"
+  AddD "          - entity: sensor.windows_aas_drivers"
+  AddD "            name: Letzter Neustart"
+}
+if ($hasDrivers) { Add-DriverCard "Video" }
+AddD ""
+
 # View 3: audio. With the routing submodel one card per direction shows the default device
 # and the volume and mute of just that device; without it (older service) every device
 # keeps its own card.
@@ -853,6 +1183,181 @@ if ($hasOutputs -or $hasInputs) {
 if ($audioCards -eq 0) {
   AddD "      - type: markdown"
   AddD "        content: 'Keine Audiogeräte gemeldet.'"
+}
+
+if ($hasDrivers) { Add-DriverCard "Audio" }
+
+# Bluetooth view (only when the PC publishes the bluetooth submodel).
+if ($hasBt) {
+  AddD ""
+  AddD "  - title: Bluetooth"
+  AddD "    path: bluetooth"
+  AddD "    icon: mdi:bluetooth"
+  AddD "    cards:"
+  AddD "      - type: markdown"
+  AddD "        title: Geräte"
+  AddD "        content: |"
+  foreach ($list in @(@{ Name = "Devices"; Empty = "Keine gekoppelten Geräte." }, @{ Name = "Found"; Empty = "" })) {
+    if ($list.Name -eq "Found") {
+      AddD "          {% set raw = (($btEls) | selectattr('idShort','eq','Found') | map(attribute='value') | first | default('')) %}"
+      AddD "          {% set devs = ((raw | from_json) if raw else []) %}"
+      AddD "          {% if devs %}"
+      AddD "          **Gefunden (noch nicht gekoppelt):** {{ devs | map(attribute='name') | join(', ') }}"
+      AddD "          {% endif %}"
+    } else {
+      AddD "          {% set raw = (($btEls) | selectattr('idShort','eq','Devices') | map(attribute='value') | first | default('')) %}"
+      AddD "          {% set devs = ((raw | from_json) if raw else []) %}"
+      AddD "          {% if devs %}"
+      AddD "          | Gerät | Art | Funk | Status | Zuletzt benutzt |"
+      AddD "          |---|---|---|---|---|"
+      AddD "          {% for d in devs %}| {{ d.name }} | {{ d.type }} | {{ 'LE' if d.transport == 'le' else 'Classic' }} | {{ 'verbunden' if d.connected else 'getrennt' }} | {{ (d.lastUsed | as_datetime | as_local).strftime('%d.%m. %H:%M') if d.lastUsed else '' }} |"
+      AddD "          {% endfor %}"
+      AddD "          {% else %}$($list.Empty){% endif %}"
+      AddD ""
+    }
+  }
+  AddD ""
+  AddD "      - type: entities"
+  AddD "        title: Gekoppeltes Gerät"
+  AddD "        show_header_toggle: false"
+  AddD "        entities:"
+  AddD "          - entity: select.windows_aas_bluetooth_device_select"
+  AddD "            name: Gerät"
+  AddD "      - type: grid"
+  AddD "        columns: 3"
+  AddD "        square: false"
+  AddD "        cards:"
+  foreach ($b in @(@("connect", "Verbinden", "mdi:bluetooth-connect", $false), @("disconnect", "Trennen", "mdi:bluetooth-off", $false), @("remove", "Entfernen", "mdi:delete", $true))) {
+    $entity = "button.windows_aas_bluetooth_$($b[0])"
+    AddD "          - type: button"
+    AddD "            entity: $entity"
+    AddD "            name: $($b[1])"
+    AddD "            icon: $($b[2])"
+    AddD "            show_state: false"
+    AddD "            tap_action:"
+    AddD "              action: perform-action"
+    AddD "              perform_action: button.press"
+    AddD "              target:"
+    AddD "                entity_id: $entity"
+    if ($b[3]) {
+      AddD "              confirmation:"
+      AddD "                text: 'Die Kopplung dieses Geräts wirklich entfernen? Es muss danach neu gekoppelt werden.'"
+    }
+  }
+  AddD ""
+  AddD "      - type: entities"
+  AddD "        title: Neues Gerät koppeln"
+  AddD "        show_header_toggle: false"
+  AddD "        entities:"
+  AddD "          - entity: button.windows_aas_bluetooth_scan"
+  AddD "            name: Geräte suchen"
+  AddD "            action_name: Suchen"
+  AddD "          - entity: select.windows_aas_bluetooth_found_select"
+  AddD "            name: Gefunden"
+  AddD "          - entity: button.windows_aas_bluetooth_pair"
+  AddD "            name: Ausgewähltes Gerät koppeln"
+  AddD "            action_name: Koppeln"
+  AddD ""
+  if ($hasPairing) {
+    # Only while the device asks something (compare a code, type a PIN).
+    AddD ""
+    AddD "      - type: conditional"
+    AddD "        conditions:"
+    AddD "          - condition: state"
+    AddD "            entity: sensor.windows_aas_bluetooth_pairing"
+    AddD "            state_not: keine Anfrage"
+    AddD "          - condition: state"
+    AddD "            entity: sensor.windows_aas_bluetooth_pairing"
+    AddD "            state_not: unavailable"
+    AddD "        card:"
+    AddD "          type: entities"
+    AddD "          title: Das Gerät fragt nach"
+    AddD "          show_header_toggle: false"
+    AddD "          entities:"
+    AddD "            - entity: sensor.windows_aas_bluetooth_pairing"
+    AddD "              name: Anfrage"
+    AddD "            - entity: button.windows_aas_bluetooth_pair_yes"
+    AddD "              name: Der Code stimmt überein"
+    AddD "              action_name: Bestätigen"
+    AddD "            - entity: input_text.windows_aas_bluetooth_pin"
+    AddD "              name: PIN"
+    AddD "            - entity: button.windows_aas_bluetooth_pair_pin"
+    AddD "              name: PIN senden"
+    AddD "              action_name: Senden"
+    AddD "            - entity: button.windows_aas_bluetooth_pair_no"
+    AddD "              name: Kopplung abbrechen"
+    AddD "              action_name: Ablehnen"
+  }
+  AddD ""
+  AddD "      - type: markdown"
+  AddD "        content: |"
+  AddD "          Das Gerät muss im Kopplungsmodus sein, die Suche dauert etwa 10 s."
+  AddD ""
+  AddD "          **Ergebnis:** {{ states('sensor.windows_aas_bluetooth') }}"
+}
+
+# View 4: power control of the PC (only when the PC publishes the power submodel).
+if ($hasPower) {
+  AddD ""
+  AddD "  - title: PC"
+  AddD "    path: pc"
+  AddD "    icon: mdi:power"
+  AddD "    cards:"
+  AddD "      - type: markdown"
+  AddD "        content: |"
+  AddD "          ## PC"
+  AddD "          Herunterfahren und Neustart laufen mit der eingestellten Verzögerung, in der"
+  AddD "          *Abbrechen* noch möglich ist. Standby und Ruhezustand sind erst über Wake-on-LAN"
+  AddD "          oder die Tastatur wieder zu wecken."
+  AddD "          Geplant: **{{ states('sensor.windows_aas_power_pending') }}**"
+  AddD ""
+  AddD "      - type: grid"
+  AddD "        columns: 2"
+  AddD "        square: false"
+  AddD "        cards:"
+  foreach ($a in $powerActions) {
+    $entity = "button.windows_aas_power_$($a.Slug)"
+    AddD "          - type: button"
+    AddD "            entity: $entity"
+    AddD "            name: $(Q $a.Label)"
+    AddD "            icon: $($a.Icon)"
+    AddD "            show_state: false"
+    AddD "            tap_action:"
+    AddD "              action: perform-action"
+    AddD "              perform_action: button.press"
+    AddD "              target:"
+    AddD "                entity_id: $entity"
+    if ($a.Confirm) {
+      AddD "              confirmation:"
+      AddD "                text: $(Q "$($a.Label)? Der PC führt das nach der Verzögerung aus.")"
+    }
+  }
+  if ($WakeOnLanMac) {
+    $wol = "button.wake_on_lan_" + ($WakeOnLanMac.ToLowerInvariant() -replace '[:-]', '_')
+    AddD "          - type: button"
+    AddD "            entity: $wol"
+    AddD "            name: PC starten (Wake-on-LAN)"
+    AddD "            icon: mdi:power-plug"
+    AddD "            show_state: false"
+    AddD "            tap_action:"
+    AddD "              action: perform-action"
+    AddD "              perform_action: button.press"
+    AddD "              target:"
+    AddD "                entity_id: $wol"
+  }
+  AddD ""
+  AddD "      - type: entities"
+  AddD "        title: Verzögerung und Ergebnis"
+  AddD "        show_header_toggle: false"
+  AddD "        entities:"
+  AddD "          - entity: number.windows_aas_power_delay"
+  AddD "            name: Verzögerung (s)"
+  AddD "          - entity: sensor.windows_aas_power"
+  AddD "            name: Letztes Ergebnis"
+  AddD "          - entity: sensor.windows_aas_power_pending"
+  AddD "            name: Geplant"
+  AddD "          - entity: sensor.windows_aas_power_last_boot"
+  AddD "            name: Zuletzt gestartet"
 }
 $dashboardPath = Join-Path $OutDir "windows_aas_dashboard.yaml"
 [IO.File]::WriteAllText($dashboardPath, $d.ToString(), (New-Object Text.UTF8Encoding($false)))

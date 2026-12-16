@@ -38,6 +38,39 @@ rest_command:
     payload: '"{{ match }}"'
     timeout: 10
 
+# Power control: the PC runs the action (shutdown, restart, sleep, ...) once it sees the text.
+  windows_aas_power_action:
+    url: 'https://basyx.borckla.de/submodels/dXJuOndpbmRvd3MtYWFzOnBvd2Vy/submodel-elements/Action/$value'
+    authentication: basic
+    username: !secret basyx_user
+    password: !secret basyx_password
+    method: patch
+    content_type: application/json
+    payload: '"{{ action }}"'
+    timeout: 10
+
+# Driver restart: Video, Audio or All.
+  windows_aas_restart_drivers:
+    url: 'https://basyx.borckla.de/submodels/dXJuOndpbmRvd3MtYWFzOmF2OmRyaXZlcnM/submodel-elements/Restart/$value'
+    authentication: basic
+    username: !secret basyx_user
+    password: !secret basyx_password
+    method: patch
+    content_type: application/json
+    payload: '"{{ scope }}"'
+    timeout: 10
+
+# Bluetooth: write a device (name or address) to Connect, Disconnect, Remove or Pair, or any text to Scan.
+  windows_aas_bluetooth_write:
+    url: 'https://basyx.borckla.de/submodels/dXJuOndpbmRvd3MtYWFzOmJsdWV0b290aA/submodel-elements/{{ element }}/$value'
+    authentication: basic
+    username: !secret basyx_user
+    password: !secret basyx_password
+    method: patch
+    content_type: application/json
+    payload: '"{{ value }}"'
+    timeout: 10
+
 # Same for the recording devices: the default input (microphone).
   windows_aas_set_default_input:
     url: 'https://basyx.borckla.de/submodels/dXJuOndpbmRvd3MtYWFzOmF2OmF1ZGlvcm91dGluZw/submodel-elements/SetDefaultInput/$value'
@@ -291,6 +324,60 @@ rest:
         value_template: '{{ ((value_json.submodelElements | selectattr(''idShort'',''eq'',''Status'') | first).value or ''Noch nichts umgeschaltet'') | truncate(250, true, '''') }}'
         json_attributes:
           - submodelElements
+  - resource: 'https://basyx.borckla.de/submodels/dXJuOndpbmRvd3MtYWFzOmF2OmRyaXZlcnM'
+    authentication: basic
+    username: !secret basyx_user
+    password: !secret basyx_password
+    scan_interval: 5
+    timeout: 10
+    sensor:
+      - name: 'Windows AAS Drivers'
+        unique_id: 'windows_aas_drivers'
+        icon: mdi:chip
+        value_template: '{{ ((value_json.submodelElements | selectattr(''idShort'',''eq'',''Status'') | first).value or ''Noch nichts neu gestartet'') | truncate(250, true, '''') }}'
+  - resource: 'https://basyx.borckla.de/submodels/dXJuOndpbmRvd3MtYWFzOmJsdWV0b290aA'
+    authentication: basic
+    username: !secret basyx_user
+    password: !secret basyx_password
+    scan_interval: 5
+    timeout: 10
+    sensor:
+      - name: 'Windows AAS Bluetooth'
+        unique_id: 'windows_aas_bluetooth'
+        icon: mdi:bluetooth
+        value_template: '{{ ((value_json.submodelElements | selectattr(''idShort'',''eq'',''Status'') | first).value or ''Noch nichts angefordert'') | truncate(250, true, '''') }}'
+        json_attributes:
+          - submodelElements
+  - resource: 'https://basyx.borckla.de/submodels/dXJuOndpbmRvd3MtYWFzOnBvd2Vy'
+    authentication: basic
+    username: !secret basyx_user
+    password: !secret basyx_password
+    scan_interval: 5
+    timeout: 10
+    sensor:
+      - name: 'Windows AAS Power'
+        unique_id: 'windows_aas_power'
+        icon: mdi:power
+        value_template: '{{ ((value_json.submodelElements | selectattr(''idShort'',''eq'',''Status'') | first).value or ''Noch nichts angefordert'') | truncate(250, true, '''') }}'
+        json_attributes:
+          - submodelElements
+      - name: 'Windows AAS Power Pending'
+        unique_id: 'windows_aas_power_pending'
+        icon: mdi:timer-sand
+        value_template: '{{ (value_json.submodelElements | selectattr(''idShort'',''eq'',''Pending'') | first).value or ''nichts geplant'' }}'
+      - name: 'Windows AAS Power Last Boot'
+        unique_id: 'windows_aas_power_lastboot'
+        icon: mdi:clock-start
+        device_class: timestamp
+        value_template: '{{ (value_json.submodelElements | selectattr(''idShort'',''eq'',''LastBoot'') | first).value }}'
+
+# The PIN of a Bluetooth pairing, typed in the dashboard when the device asks for one.
+input_text:
+  windows_aas_bluetooth_pin:
+    name: 'Windows AAS Bluetooth PIN'
+    icon: mdi:form-textbox-password
+    max: 16
+    mode: text
 
 script:
   windows_aas_szene_gaming:
@@ -606,6 +693,349 @@ template:
           - action: homeassistant.update_entity
             target:
               entity_id: '{{ ''sensor.'' ~ (state_attr(''sensor.windows_aas_audio_input_device'', ''device'') or ''|'').split(''|'')[0] ~ ''_muted'' }}'
+  - button:
+      - name: 'Windows AAS Power Shutdown'
+        unique_id: 'windows_aas_power_shutdown'
+        icon: mdi:power
+        availability: '{{ ''"Shutdown"'' in ((state_attr(''sensor.windows_aas_power'', ''submodelElements'') or []) | selectattr(''idShort'',''eq'',''Actions'') | map(attribute=''value'') | first | default('''')) }}'
+        press:
+          - action: rest_command.windows_aas_power_action
+            data:
+              action: 'Shutdown'
+          - delay: '00:00:03'
+          - action: homeassistant.update_entity
+            target:
+              entity_id:
+                - sensor.windows_aas_power
+                - sensor.windows_aas_power_pending
+      - name: 'Windows AAS Power Restart'
+        unique_id: 'windows_aas_power_restart'
+        icon: mdi:restart
+        availability: '{{ ''"Restart"'' in ((state_attr(''sensor.windows_aas_power'', ''submodelElements'') or []) | selectattr(''idShort'',''eq'',''Actions'') | map(attribute=''value'') | first | default('''')) }}'
+        press:
+          - action: rest_command.windows_aas_power_action
+            data:
+              action: 'Restart'
+          - delay: '00:00:03'
+          - action: homeassistant.update_entity
+            target:
+              entity_id:
+                - sensor.windows_aas_power
+                - sensor.windows_aas_power_pending
+      - name: 'Windows AAS Power Sleep'
+        unique_id: 'windows_aas_power_sleep'
+        icon: mdi:power-sleep
+        availability: '{{ ''"Sleep"'' in ((state_attr(''sensor.windows_aas_power'', ''submodelElements'') or []) | selectattr(''idShort'',''eq'',''Actions'') | map(attribute=''value'') | first | default('''')) }}'
+        press:
+          - action: rest_command.windows_aas_power_action
+            data:
+              action: 'Sleep'
+          - delay: '00:00:03'
+          - action: homeassistant.update_entity
+            target:
+              entity_id:
+                - sensor.windows_aas_power
+                - sensor.windows_aas_power_pending
+      - name: 'Windows AAS Power Hibernate'
+        unique_id: 'windows_aas_power_hibernate'
+        icon: mdi:sleep
+        availability: '{{ ''"Hibernate"'' in ((state_attr(''sensor.windows_aas_power'', ''submodelElements'') or []) | selectattr(''idShort'',''eq'',''Actions'') | map(attribute=''value'') | first | default('''')) }}'
+        press:
+          - action: rest_command.windows_aas_power_action
+            data:
+              action: 'Hibernate'
+          - delay: '00:00:03'
+          - action: homeassistant.update_entity
+            target:
+              entity_id:
+                - sensor.windows_aas_power
+                - sensor.windows_aas_power_pending
+      - name: 'Windows AAS Power Lock'
+        unique_id: 'windows_aas_power_lock'
+        icon: mdi:lock
+        availability: '{{ ''"Lock"'' in ((state_attr(''sensor.windows_aas_power'', ''submodelElements'') or []) | selectattr(''idShort'',''eq'',''Actions'') | map(attribute=''value'') | first | default('''')) }}'
+        press:
+          - action: rest_command.windows_aas_power_action
+            data:
+              action: 'Lock'
+          - delay: '00:00:03'
+          - action: homeassistant.update_entity
+            target:
+              entity_id:
+                - sensor.windows_aas_power
+                - sensor.windows_aas_power_pending
+      - name: 'Windows AAS Power SignOut'
+        unique_id: 'windows_aas_power_signout'
+        icon: mdi:logout
+        availability: '{{ ''"SignOut"'' in ((state_attr(''sensor.windows_aas_power'', ''submodelElements'') or []) | selectattr(''idShort'',''eq'',''Actions'') | map(attribute=''value'') | first | default('''')) }}'
+        press:
+          - action: rest_command.windows_aas_power_action
+            data:
+              action: 'SignOut'
+          - delay: '00:00:03'
+          - action: homeassistant.update_entity
+            target:
+              entity_id:
+                - sensor.windows_aas_power
+                - sensor.windows_aas_power_pending
+      - name: 'Windows AAS Power Cancel'
+        unique_id: 'windows_aas_power_cancel'
+        icon: mdi:cancel
+        availability: '{{ ''"Cancel"'' in ((state_attr(''sensor.windows_aas_power'', ''submodelElements'') or []) | selectattr(''idShort'',''eq'',''Actions'') | map(attribute=''value'') | first | default('''')) }}'
+        press:
+          - action: rest_command.windows_aas_power_action
+            data:
+              action: 'Cancel'
+          - delay: '00:00:03'
+          - action: homeassistant.update_entity
+            target:
+              entity_id:
+                - sensor.windows_aas_power
+                - sensor.windows_aas_power_pending
+  - number:
+      - name: 'Windows AAS Power Delay'
+        unique_id: 'windows_aas_power_delay'
+        unit_of_measurement: 's'
+        min: 5
+        max: 3600
+        step: 5
+        optimistic: true
+        icon: mdi:timer-outline
+        availability: '{{ states(''sensor.windows_aas_power'') not in [''unknown'', ''unavailable''] }}'
+        state: '{{ ((state_attr(''sensor.windows_aas_power'', ''submodelElements'') or []) | selectattr(''idShort'',''eq'',''DelaySeconds'') | map(attribute=''value'') | first | default(15)) | int(15) }}'
+        set_value:
+          - action: rest_command.windows_aas_set
+            data:
+              submodel: 'dXJuOndpbmRvd3MtYWFzOnBvd2Vy'
+              path: 'DelaySeconds'
+              value: '{{ value | int(15) }}'
+          - action: homeassistant.update_entity
+            target:
+              entity_id: sensor.windows_aas_power
+  - button:
+      - name: 'Windows AAS Restart Video Drivers'
+        unique_id: 'windows_aas_restart_video_drivers'
+        icon: mdi:monitor-shimmer
+        availability: '{{ states(''sensor.windows_aas_drivers'') not in [''unknown'', ''unavailable''] }}'
+        press:
+          - action: rest_command.windows_aas_restart_drivers
+            data:
+              scope: 'Video'
+          - delay: '00:00:03'
+          - action: homeassistant.update_entity
+            target:
+              entity_id: sensor.windows_aas_drivers
+      - name: 'Windows AAS Restart Audio Drivers'
+        unique_id: 'windows_aas_restart_audio_drivers'
+        icon: mdi:speaker-wireless
+        availability: '{{ states(''sensor.windows_aas_drivers'') not in [''unknown'', ''unavailable''] }}'
+        press:
+          - action: rest_command.windows_aas_restart_drivers
+            data:
+              scope: 'Audio'
+          - delay: '00:00:03'
+          - action: homeassistant.update_entity
+            target:
+              entity_id: sensor.windows_aas_drivers
+  - select:
+      - name: 'Windows AAS Bluetooth Device Select'
+        unique_id: 'windows_aas_bluetooth_device_select'
+        icon: mdi:bluetooth-connect
+        optimistic: true
+        availability: '{{ states(''sensor.windows_aas_bluetooth'') not in [''unknown'', ''unavailable''] }}'
+        options: |-
+          {%- set raw = (state_attr('sensor.windows_aas_bluetooth', 'submodelElements') or []) | selectattr('idShort','eq','Devices') | map(attribute='value') | first | default('') -%}
+          {%- set devs = ((raw | from_json) if raw else []) -%}
+          {%- set ns = namespace(labels=[], addr='') -%}
+          {%- for d in devs -%}
+            {%- set label = d.name ~ ((' [' ~ d.address ~ ']') if (devs | selectattr('name','eq',d.name) | list | length) > 1 else '') -%}
+            {%- set ns.labels = ns.labels + [label] -%}
+          {%- endfor -%}
+          {{ ns.labels }}
+        select_option:
+          - delay: '00:00:00'
+      - name: 'Windows AAS Bluetooth Found Select'
+        unique_id: 'windows_aas_bluetooth_found_select'
+        icon: mdi:bluetooth-audio
+        optimistic: true
+        availability: '{{ states(''sensor.windows_aas_bluetooth'') not in [''unknown'', ''unavailable''] }}'
+        options: |-
+          {%- set raw = (state_attr('sensor.windows_aas_bluetooth', 'submodelElements') or []) | selectattr('idShort','eq','Found') | map(attribute='value') | first | default('') -%}
+          {%- set devs = ((raw | from_json) if raw else []) -%}
+          {%- set ns = namespace(labels=[], addr='') -%}
+          {%- for d in devs -%}
+            {%- set label = d.name ~ ((' [' ~ d.address ~ ']') if (devs | selectattr('name','eq',d.name) | list | length) > 1 else '') -%}
+            {%- set ns.labels = ns.labels + [label] -%}
+          {%- endfor -%}
+          {{ ns.labels }}
+        select_option:
+          - delay: '00:00:00'
+  - sensor:
+      - name: 'Windows AAS Bluetooth Device Address'
+        unique_id: 'windows_aas_bluetooth_device_address'
+        icon: mdi:identifier
+        state: |-
+          {%- set raw = (state_attr('sensor.windows_aas_bluetooth', 'submodelElements') or []) | selectattr('idShort','eq','Devices') | map(attribute='value') | first | default('') -%}
+          {%- set devs = ((raw | from_json) if raw else []) -%}
+          {%- set ns = namespace(labels=[], addr='') -%}
+          {%- for d in devs -%}
+            {%- set label = d.name ~ ((' [' ~ d.address ~ ']') if (devs | selectattr('name','eq',d.name) | list | length) > 1 else '') -%}
+            {%- set ns.labels = ns.labels + [label] -%}
+            {%- if states('select.windows_aas_bluetooth_device_select') == label -%}{%- set ns.addr = d.address -%}{%- endif -%}
+          {%- endfor -%}
+          {{ ns.addr }}
+      - name: 'Windows AAS Bluetooth Found Address'
+        unique_id: 'windows_aas_bluetooth_found_address'
+        icon: mdi:identifier
+        state: |-
+          {%- set raw = (state_attr('sensor.windows_aas_bluetooth', 'submodelElements') or []) | selectattr('idShort','eq','Found') | map(attribute='value') | first | default('') -%}
+          {%- set devs = ((raw | from_json) if raw else []) -%}
+          {%- set ns = namespace(labels=[], addr='') -%}
+          {%- for d in devs -%}
+            {%- set label = d.name ~ ((' [' ~ d.address ~ ']') if (devs | selectattr('name','eq',d.name) | list | length) > 1 else '') -%}
+            {%- set ns.labels = ns.labels + [label] -%}
+            {%- if states('select.windows_aas_bluetooth_found_select') == label -%}{%- set ns.addr = d.address -%}{%- endif -%}
+          {%- endfor -%}
+          {{ ns.addr }}
+      - name: 'Windows AAS Bluetooth Connected'
+        unique_id: 'windows_aas_bluetooth_connected'
+        icon: mdi:bluetooth-connect
+        availability: '{{ states(''sensor.windows_aas_bluetooth'') not in [''unknown'', ''unavailable''] }}'
+        state: |-
+          {%- set raw = (state_attr('sensor.windows_aas_bluetooth', 'submodelElements') or []) | selectattr('idShort','eq','Devices') | map(attribute='value') | first | default('') -%}
+          {%- set names = ((raw | from_json) if raw else []) | selectattr('connected') | map(attribute='name') | list -%}
+          {{ (names | join(', ') | truncate(250, true, '')) if names else 'keins' }}
+      - name: 'Windows AAS Bluetooth Pairing'
+        unique_id: 'windows_aas_bluetooth_pairing'
+        icon: mdi:bluetooth-connect
+        availability: '{{ states(''sensor.windows_aas_bluetooth'') not in [''unknown'', ''unavailable''] }}'
+        state: |-
+          {%- set raw = (state_attr('sensor.windows_aas_bluetooth', 'submodelElements') or []) | selectattr('idShort','eq','PairingPrompt') | map(attribute='value') | first | default('') -%}
+          {%- set p = (raw | from_json) if raw else none -%}
+          {%- if not p -%}keine Anfrage
+          {%- elif p.kind == 'ConfirmPinMatch' -%}Code vergleichen: {{ p.pin }} ({{ p.device }})
+          {%- elif p.kind == 'ProvidePin' -%}PIN für {{ p.device }} eingeben
+          {%- elif p.kind == 'DisplayPin' -%}Am Gerät eintippen: {{ p.pin }} ({{ p.device }})
+          {%- else -%}{{ p.hint | default('Anfrage') | truncate(200, true, '') }}
+          {%- endif -%}
+        attributes:
+          kind: |-
+            {%- set raw = (state_attr('sensor.windows_aas_bluetooth', 'submodelElements') or []) | selectattr('idShort','eq','PairingPrompt') | map(attribute='value') | first | default('') -%}
+            {%- set p = (raw | from_json) if raw else none -%}
+            {{ p.kind if p else '' }}
+          device: |-
+            {%- set raw = (state_attr('sensor.windows_aas_bluetooth', 'submodelElements') or []) | selectattr('idShort','eq','PairingPrompt') | map(attribute='value') | first | default('') -%}
+            {%- set p = (raw | from_json) if raw else none -%}
+            {{ p.device if p else '' }}
+          pin: |-
+            {%- set raw = (state_attr('sensor.windows_aas_bluetooth', 'submodelElements') or []) | selectattr('idShort','eq','PairingPrompt') | map(attribute='value') | first | default('') -%}
+            {%- set p = (raw | from_json) if raw else none -%}
+            {{ p.pin if p else '' }}
+  - button:
+      - name: 'Windows AAS Bluetooth Scan'
+        unique_id: 'windows_aas_bluetooth_scan'
+        icon: mdi:bluetooth-search
+        availability: '{{ states(''sensor.windows_aas_bluetooth'') not in [''unknown'', ''unavailable''] }}'
+        press:
+          - action: rest_command.windows_aas_bluetooth_write
+            data:
+              element: 'Scan'
+              value: 'start'
+          - delay: '00:00:03'
+          - action: homeassistant.update_entity
+            target:
+              entity_id: sensor.windows_aas_bluetooth
+      - name: 'Windows AAS Bluetooth Connect'
+        unique_id: 'windows_aas_bluetooth_connect'
+        icon: mdi:bluetooth-connect
+        availability: '{{ states(''sensor.windows_aas_bluetooth'') not in [''unknown'', ''unavailable''] and states(''sensor.windows_aas_bluetooth_device_address'') not in ['''', ''unknown'', ''unavailable''] }}'
+        press:
+          - action: rest_command.windows_aas_bluetooth_write
+            data:
+              element: 'Connect'
+              value: '{{ states(''sensor.windows_aas_bluetooth_device_address'') }}'
+          - delay: '00:00:03'
+          - action: homeassistant.update_entity
+            target:
+              entity_id: sensor.windows_aas_bluetooth
+      - name: 'Windows AAS Bluetooth Disconnect'
+        unique_id: 'windows_aas_bluetooth_disconnect'
+        icon: mdi:bluetooth-off
+        availability: '{{ states(''sensor.windows_aas_bluetooth'') not in [''unknown'', ''unavailable''] and states(''sensor.windows_aas_bluetooth_device_address'') not in ['''', ''unknown'', ''unavailable''] }}'
+        press:
+          - action: rest_command.windows_aas_bluetooth_write
+            data:
+              element: 'Disconnect'
+              value: '{{ states(''sensor.windows_aas_bluetooth_device_address'') }}'
+          - delay: '00:00:03'
+          - action: homeassistant.update_entity
+            target:
+              entity_id: sensor.windows_aas_bluetooth
+      - name: 'Windows AAS Bluetooth Remove'
+        unique_id: 'windows_aas_bluetooth_remove'
+        icon: mdi:delete
+        availability: '{{ states(''sensor.windows_aas_bluetooth'') not in [''unknown'', ''unavailable''] and states(''sensor.windows_aas_bluetooth_device_address'') not in ['''', ''unknown'', ''unavailable''] }}'
+        press:
+          - action: rest_command.windows_aas_bluetooth_write
+            data:
+              element: 'Remove'
+              value: '{{ states(''sensor.windows_aas_bluetooth_device_address'') }}'
+          - delay: '00:00:03'
+          - action: homeassistant.update_entity
+            target:
+              entity_id: sensor.windows_aas_bluetooth
+      - name: 'Windows AAS Bluetooth Pair'
+        unique_id: 'windows_aas_bluetooth_pair'
+        icon: mdi:bluetooth-audio
+        availability: '{{ states(''sensor.windows_aas_bluetooth'') not in [''unknown'', ''unavailable''] and states(''sensor.windows_aas_bluetooth_found_address'') not in ['''', ''unknown'', ''unavailable''] }}'
+        press:
+          - action: rest_command.windows_aas_bluetooth_write
+            data:
+              element: 'Pair'
+              value: '{{ states(''sensor.windows_aas_bluetooth_found_address'') }}'
+          - delay: '00:00:03'
+          - action: homeassistant.update_entity
+            target:
+              entity_id: sensor.windows_aas_bluetooth
+      - name: 'Windows AAS Bluetooth Pair Yes'
+        unique_id: 'windows_aas_bluetooth_pair_yes'
+        icon: mdi:check
+        availability: '{{ states(''sensor.windows_aas_bluetooth'') not in [''unknown'', ''unavailable''] and state_attr(''sensor.windows_aas_bluetooth_pairing'', ''kind'') == ''ConfirmPinMatch'' }}'
+        press:
+          - action: rest_command.windows_aas_bluetooth_write
+            data:
+              element: 'PairingResponse'
+              value: 'yes'
+          - delay: '00:00:03'
+          - action: homeassistant.update_entity
+            target:
+              entity_id: sensor.windows_aas_bluetooth
+      - name: 'Windows AAS Bluetooth Pair No'
+        unique_id: 'windows_aas_bluetooth_pair_no'
+        icon: mdi:close
+        availability: '{{ states(''sensor.windows_aas_bluetooth'') not in [''unknown'', ''unavailable''] and state_attr(''sensor.windows_aas_bluetooth_pairing'', ''kind'') in [''ConfirmPinMatch'', ''ProvidePin''] }}'
+        press:
+          - action: rest_command.windows_aas_bluetooth_write
+            data:
+              element: 'PairingResponse'
+              value: 'no'
+          - delay: '00:00:03'
+          - action: homeassistant.update_entity
+            target:
+              entity_id: sensor.windows_aas_bluetooth
+      - name: 'Windows AAS Bluetooth Pair Pin'
+        unique_id: 'windows_aas_bluetooth_pair_pin'
+        icon: mdi:send
+        availability: '{{ states(''sensor.windows_aas_bluetooth'') not in [''unknown'', ''unavailable''] and state_attr(''sensor.windows_aas_bluetooth_pairing'', ''kind'') == ''ProvidePin'' and states(''input_text.windows_aas_bluetooth_pin'') not in ['''', ''unknown'', ''unavailable''] }}'
+        press:
+          - action: rest_command.windows_aas_bluetooth_write
+            data:
+              element: 'PairingResponse'
+              value: '{{ states(''input_text.windows_aas_bluetooth_pin'') }}'
+          - delay: '00:00:03'
+          - action: homeassistant.update_entity
+            target:
+              entity_id: sensor.windows_aas_bluetooth
   - number:
       - name: 'Windows AAS Render1 Volume Set'
         unique_id: 'windows_aas_render1_volume_set'

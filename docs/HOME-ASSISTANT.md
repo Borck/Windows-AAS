@@ -5,6 +5,10 @@ System → Display / Sound*:
 
 - **Audio** — its own view: the default playback and recording device (drop-downs) and, for
   the device selected right now, volume and mute.
+- **Bluetooth** — the paired devices (connected or not), connect, disconnect and remove a device,
+  scan for new ones and pair them; only when the service's Bluetooth plugin is switched on.
+- **PC** — power control (shut down, restart, standby, hibernate, lock, sign out, cancel) with a
+  confirmation for the harmful ones; only when the service's power plugin is switched on.
 - **Szenen** — a view with one button per display scene (for example *Gaming* = only
   the TV, *Work* = three monitors), the layout picture and a scene selector. The scenes
   are defined in Home Assistant, the PC only offers the monitor-level capabilities; see
@@ -49,7 +53,7 @@ environment.) Output in `deploy/homeassistant/generated/`:
 | File | Goes to | Contains |
 | --- | --- | --- |
 | `windows_aas.yaml` | `<HA config>/packages/` | `rest_command` (generic write, apply layout, set default audio output), `rest` sensors (one request per device), one `script` per scene, template number/switch/select entities, the scene select and scene buttons, the layout picture sensor |
-| `windows_aas_dashboard.yaml` | `<HA config>/dashboards/` | the dashboard: views *Szenen*, *Bildschirme* (video) and *Audio* |
+| `windows_aas_dashboard.yaml` | `<HA config>/dashboards/` | the dashboard: views *Szenen*, *Bildschirme* (video), *Audio* and, with the optional plugins, *Bluetooth* and *PC* |
 
 Re-run it (and copy the files again) whenever audio devices or displays are added or
 removed. `-ScanInterval` (default 5 s) sets how often HA reads each device;
@@ -194,6 +198,48 @@ as stale submodels of earlier sessions, are told apart by the most recent `LastU
 (write: text, same rules as `SetDefaultOutput`) in `urn:windows-aas:av:audiorouting`; the service does so
 from commit `7bc1102` of the display branch on (installed 11 Dec). With an older service the generator
 leaves the input select out and keeps the per-device cards.
+**Driver restart** — when the AV plugin publishes `urn:windows-aas:av:drivers` (element `Restart`,
+text `Video`, `Audio` or `All`), the generator adds `button.windows_aas_restart_video_drivers` (card on
+the *Bildschirme* view) and `button.windows_aas_restart_audio_drivers` (card on the *Audio* view), both
+with a confirmation, and `sensor.windows_aas_drivers` (the PC's answer). A video restart blanks the
+screens for a moment, an audio restart interrupts the sound. The feature is still being built into the
+service; without the submodel the generator leaves the buttons out.
+**Bluetooth** — the *Bluetooth* view is generated when the PC publishes `urn:windows-aas:bluetooth`
+(plugin `windows-aas.bluetooth`, [PACKAGE-INSTALL.md](PACKAGE-INSTALL.md) §15). Like the power plugin it is
+**off after the first installation**; switch it on in the service's admin UI and run the generator again.
+The view shows a table of the paired devices (`Devices`: name, type, connected, last used) and the
+devices the last scan found. `select.windows_aas_bluetooth_device_select` chooses a paired device (a name
+that occurs twice gets its address appended), and the buttons *Verbinden*, *Trennen* and *Entfernen*
+(`button.windows_aas_bluetooth_connect`, `…_disconnect`, `…_remove`; removing asks first and cancels the
+pairing for good) send its **address** to the PC. To add a device put it in pairing mode, press *Suchen*
+(`…_scan`, about 10 s, the service answers in `Found`), choose it in `select.…_found_select` and press
+*Koppeln* (`…_pair`). Pairing happens in the service, without a Windows dialog. When the device asks
+something, the view shows a card *Das Gerät fragt nach* (`sensor.windows_aas_bluetooth_pairing`, from the
+plugin's `PairingPrompt`): *Code stimmt überein* (`…_pair_yes`) when the device shows the same number,
+or the PIN typed into `input_text.windows_aas_bluetooth_pin` and sent with *PIN senden* (`…_pair_pin`);
+*Ablehnen* (`…_pair_no`) cancels. All three write `PairingResponse`. Without an answer the pairing is
+cancelled after about a minute and `sensor.windows_aas_bluetooth` (the PC's answer) says so. Paired
+devices include Bluetooth LE ones (mouse, keyboard, controller; column *Funk*). *Trennen* on an LE
+device switches its Windows device node off and on again: the connection ends, the pairing stays, and a
+switched-on device usually reconnects by itself. A scan can make a connected headset stutter for a moment. A connected
+headset or speaker shows up in the audio selects after a few seconds. The service takes a command about
+a second after HA writes it and reports success once the list shows the change (up to 10 s), so the
+buttons refresh the sensor after 3 s and the normal polling does the rest.
+**Power control** — the *PC* view and the entities behind it are generated when the PC publishes
+`urn:windows-aas:power` (plugin `windows-aas.power`, see [PACKAGE-INSTALL.md](PACKAGE-INSTALL.md) §14).
+The plugin is **off after the first installation**: switch it on in the service's admin UI
+(Plugins → windows-aas.power → Enable), then run the generator again. It creates
+`button.windows_aas_power_<action>` for Shutdown, Restart, Sleep, Hibernate, Lock, SignOut and Cancel
+(a button is only available while the PC lists the action in `Actions`, so Hibernate disappears when
+Windows has it switched off, and the plugin's *Allowed actions* setting limits the list further),
+`number.windows_aas_power_delay` (seconds before Shutdown and Restart, 5 to 3600),
+`sensor.windows_aas_power` (the PC's answer, e.g. "Restart in 15 s"), `…_pending` (what is scheduled)
+and `…_last_boot`. The dashboard asks for confirmation before every action except Lock and
+Cancel. The PC takes the command about a second after HA writes it; Shutdown and Restart then wait for
+the delay, during which *Abbrechen* stops them. Standby and Hibernate start after 3 s. Whoever may
+write to the AAS may switch the PC off, so protect the AAS server's access as you would the PC itself; the
+service logs every request at warning level. Wake-on-LAN (`-WakeOnLanMac`) is offered as a button on the
+same view to start the PC again.
 Per display: `match` (part of the monitor name or hardware id, case-insensitive, or
 `@internal` for the laptop panel), `primary`, `orientation` (`landscape`, `portrait`,
 `landscape-flipped`, `portrait-flipped`), `resolution` (`2560x1440`, as listed in `resolutions`, i.e. landscape; the PC turns it to fit the orientation), `refreshRate`, `x` / `y`
