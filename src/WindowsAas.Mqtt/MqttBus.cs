@@ -46,6 +46,8 @@ public sealed class MqttBus : IMqttBus, IAsyncDisposable
 
   public event Func<MqttMessage, CancellationToken, Task>? MessageReceived;
 
+  public bool IsConnected => _client.IsConnected;
+
   public async Task ConnectAsync(CancellationToken ct = default)
   {
     if (_client.IsConnected)

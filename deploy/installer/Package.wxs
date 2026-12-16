@@ -7,11 +7,14 @@
   -->
   <Package Name="Windows-AAS"
            Manufacturer="Christian Borck"
-           Version="0.1.0.0"
+           Version="$(var.Version)"
            UpgradeCode="7B5B0D2E-2C9A-4E3D-9C1E-3A6F2B7C1D40"
            Scope="perMachine">
 
-    <MajorUpgrade DowngradeErrorMessage="A newer version of Windows-AAS is already installed." />
+    <!-- AllowSameVersionUpgrades: re-installing a rebuild of the same version replaces
+         the old product instead of installing side by side. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of Windows-AAS is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
@@ -25,9 +28,11 @@
   </Package>
 
   <Fragment>
-    <!-- All published service files. -->
+    <!-- All published service files except the host exe, which ServiceRegistration owns. -->
     <ComponentGroup Id="ServiceFiles" Directory="INSTALLFOLDER">
-      <Files Include="$(var.PublishDir)\**" />
+      <Files Include="$(var.PublishDir)\**">
+        <Exclude Files="$(var.PublishDir)\WindowsAas.Service.exe" />
+      </Files>
     </ComponentGroup>
 
     <!-- The service host executable, installed + auto-started on boot. -->

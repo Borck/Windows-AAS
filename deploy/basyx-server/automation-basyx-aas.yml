@@ -1,0 +1,310 @@
+# BaSyX stack for the home server (Portainer stack "automation-basyx-aas"),
+# published through the existing Traefik, internal network only.
+#
+#   https://basyx.${DOMAIN}/            AAS web UI              (Authentik SSO)
+#   https://basyx.${DOMAIN}/shells ...  AAS REST API            (SSO, or Basic auth for machines)
+#
+# Stack variables (Portainer > Stack > Environment variables):
+#   DOMAIN, SERVER_CONFIGS, SERVER_DATA, DOCKER_INFLUXDB_INIT_ADMIN_TOKEN
+#
+# Placeholder to replace before deploying:
+#   __BASYX_M2M_USERS__   htpasswd list for the machine clients, bcrypt, every "$" doubled
+#                         (compose syntax), e.g.  windows-aas:$$2y$$08$$...,homeassistant:$$2y$$08$$...
+#                         See docs/BASYX-SERVER.md for how to generate it.
+#
+# Security model
+#   * No service publishes a host port any more; the only way in is Traefik on the
+#     "https-internal" entry point (not reachable from the internet entry point).
+#   * Browsers authenticate through Authentik ("auth-forward@file").
+#   * Machine clients (Windows-AAS service, Home Assistant) send "Authorization: Basic".
+#     Such requests are routed to a Basic-auth middleware only, so wrong credentials
+#     are rejected (401) and never fall back to SSO.
+#   * mongo, mosquitto, influxdb and telegraf stay on the stack's private network.
+#
+# Every routed service needs two routers (m2m + sso). Higher priority wins, so the
+# Basic-auth router (200) is tried before the SSO router (100).
+
+x-traefik-net: &traefik-net
+  - default
+  - traefik_default
+
+services:
+  aas-env:
+    image: eclipsebasyx/aas-environment:2.0.0-SNAPSHOT
+    hostname: aas-env
+    environment:
+      - SERVER_PORT=8081
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - /etc/timezone:/etc/timezone:ro
+      - ${SERVER_CONFIGS}/basyx/aas:/application/aas
+      - ${SERVER_CONFIGS}/basyx/basyx/aas-env.properties:/application/application.properties
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8081/actuator/health | grep -q UP"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 600s
+    expose: [8081]
+    depends_on:
+      aas-registry:
+        condition: service_healthy
+      sm-registry:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+      mosquitto:
+        condition: service_healthy
+    networks: *traefik-net
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: traefik_default
+      traefik.http.services.basyx-env.loadbalancer.server.port: "8081"
+      # Shared middleware for machine clients.
+      traefik.http.middlewares.basyx-m2m.basicauth.users: "__BASYX_M2M_USERS__"
+      traefik.http.middlewares.basyx-m2m.basicauth.realm: "BaSyX AAS"
+      traefik.http.middlewares.basyx-m2m.basicauth.removeheader: "true"
+      # Machine clients.
+      traefik.http.routers.basyx-env-m2m.rule: "Host(`basyx.${DOMAIN}`) && (PathPrefix(`/shells`) || PathPrefix(`/submodels`) || PathPrefix(`/concept-descriptions`) || PathPrefix(`/serialization`) || PathPrefix(`/upload`)) && HeaderRegexp(`Authorization`, `^Basic .+`)"
+      traefik.http.routers.basyx-env-m2m.entrypoints: https-internal
+      traefik.http.routers.basyx-env-m2m.middlewares: basyx-m2m
+      traefik.http.routers.basyx-env-m2m.priority: "200"
+      traefik.http.routers.basyx-env-m2m.service: basyx-env
+      # Browsers (the web UI calls these paths on the same origin).
+      traefik.http.routers.basyx-env-sso.rule: "Host(`basyx.${DOMAIN}`) && (PathPrefix(`/shells`) || PathPrefix(`/submodels`) || PathPrefix(`/concept-descriptions`) || PathPrefix(`/serialization`) || PathPrefix(`/upload`))"
+      traefik.http.routers.basyx-env-sso.entrypoints: https-internal
+      traefik.http.routers.basyx-env-sso.middlewares: auth-forward@file
+      traefik.http.routers.basyx-env-sso.priority: "100"
+      traefik.http.routers.basyx-env-sso.service: basyx-env
+    restart: always
+
+  aas-registry:
+    image: eclipsebasyx/aas-registry-log-mongodb:2.0.0-SNAPSHOT
+    hostname: aas-registry
+    environment:
+      - SERVER_PORT=8080
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - /etc/timezone:/etc/timezone:ro
+      - ${SERVER_CONFIGS}/basyx/basyx/aas-registry.yml:/workspace/config/application.yml
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail http://localhost:8080/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 600s
+    depends_on:
+      mongo:
+        condition: service_healthy
+    networks: *traefik-net
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: traefik_default
+      traefik.http.services.basyx-aas-registry.loadbalancer.server.port: "8080"
+      traefik.http.routers.basyx-aasreg-m2m.rule: "Host(`basyx.${DOMAIN}`) && PathPrefix(`/shell-descriptors`) && HeaderRegexp(`Authorization`, `^Basic .+`)"
+      traefik.http.routers.basyx-aasreg-m2m.entrypoints: https-internal
+      traefik.http.routers.basyx-aasreg-m2m.middlewares: basyx-m2m
+      traefik.http.routers.basyx-aasreg-m2m.priority: "200"
+      traefik.http.routers.basyx-aasreg-m2m.service: basyx-aas-registry
+      traefik.http.routers.basyx-aasreg-sso.rule: "Host(`basyx.${DOMAIN}`) && PathPrefix(`/shell-descriptors`)"
+      traefik.http.routers.basyx-aasreg-sso.entrypoints: https-internal
+      traefik.http.routers.basyx-aasreg-sso.middlewares: auth-forward@file
+      traefik.http.routers.basyx-aasreg-sso.priority: "100"
+      traefik.http.routers.basyx-aasreg-sso.service: basyx-aas-registry
+    restart: always
+
+  sm-registry:
+    image: eclipsebasyx/submodel-registry-log-mongodb:2.0.0-SNAPSHOT
+    hostname: sm-registry
+    environment:
+      - SERVER_PORT=8080
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - /etc/timezone:/etc/timezone:ro
+      - ${SERVER_CONFIGS}/basyx/basyx/sm-registry.yml:/workspace/config/application.yml
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail http://localhost:8080/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 600s
+    depends_on:
+      mongo:
+        condition: service_healthy
+    networks: *traefik-net
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: traefik_default
+      traefik.http.services.basyx-sm-registry.loadbalancer.server.port: "8080"
+      traefik.http.routers.basyx-smreg-m2m.rule: "Host(`basyx.${DOMAIN}`) && PathPrefix(`/submodel-descriptors`) && HeaderRegexp(`Authorization`, `^Basic .+`)"
+      traefik.http.routers.basyx-smreg-m2m.entrypoints: https-internal
+      traefik.http.routers.basyx-smreg-m2m.middlewares: basyx-m2m
+      traefik.http.routers.basyx-smreg-m2m.priority: "200"
+      traefik.http.routers.basyx-smreg-m2m.service: basyx-sm-registry
+      traefik.http.routers.basyx-smreg-sso.rule: "Host(`basyx.${DOMAIN}`) && PathPrefix(`/submodel-descriptors`)"
+      traefik.http.routers.basyx-smreg-sso.entrypoints: https-internal
+      traefik.http.routers.basyx-smreg-sso.middlewares: auth-forward@file
+      traefik.http.routers.basyx-smreg-sso.priority: "100"
+      traefik.http.routers.basyx-smreg-sso.service: basyx-sm-registry
+    restart: always
+
+  aas-discovery:
+    image: eclipsebasyx/aas-discovery:2.0.0-SNAPSHOT
+    hostname: aas-discovery
+    environment:
+      - SERVER_PORT=8081
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - /etc/timezone:/etc/timezone:ro
+      - ${SERVER_CONFIGS}/basyx/basyx/aas-discovery.properties:/application/application.properties
+    depends_on:
+      mongo:
+        condition: service_healthy
+    networks: *traefik-net
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: traefik_default
+      traefik.http.services.basyx-discovery.loadbalancer.server.port: "8081"
+      traefik.http.routers.basyx-disc-m2m.rule: "Host(`basyx.${DOMAIN}`) && PathPrefix(`/lookup`) && HeaderRegexp(`Authorization`, `^Basic .+`)"
+      traefik.http.routers.basyx-disc-m2m.entrypoints: https-internal
+      traefik.http.routers.basyx-disc-m2m.middlewares: basyx-m2m
+      traefik.http.routers.basyx-disc-m2m.priority: "200"
+      traefik.http.routers.basyx-disc-m2m.service: basyx-discovery
+      traefik.http.routers.basyx-disc-sso.rule: "Host(`basyx.${DOMAIN}`) && PathPrefix(`/lookup`)"
+      traefik.http.routers.basyx-disc-sso.entrypoints: https-internal
+      traefik.http.routers.basyx-disc-sso.middlewares: auth-forward@file
+      traefik.http.routers.basyx-disc-sso.priority: "100"
+      traefik.http.routers.basyx-disc-sso.service: basyx-discovery
+    restart: always
+
+  mongo:
+    image: l33tlamer/mongodb-without-avx:5.0.20
+    hostname: mongo
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: mongoAdmin
+      MONGO_INITDB_ROOT_PASSWORD: mongoPassword
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - /etc/timezone:/etc/timezone:ro
+      - mongo_db:/data/db
+      - mongo_configdb:/data/configdb
+    healthcheck:
+      test: mongo
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: always
+
+  mosquitto:
+    image: eclipse-mosquitto:2.0.15
+    hostname: mosquitto
+    user: 1883:1883
+    expose: [1883]
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - /etc/timezone:/etc/timezone:ro
+      - ${SERVER_CONFIGS}/basyx/mosquitto/config/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ${SERVER_CONFIGS}/basyx/mosquitto/data:/mosquitto/data
+      - ${SERVER_CONFIGS}/basyx/mosquitto/log:/mosquitto/log
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - mosquitto_sub -p 1883 -t 'topic' -C 1 -E -i probe -W 3
+      interval: 5s
+      timeout: 10s
+      start_period: 1s
+      retries: 3
+    restart: always
+
+  influxdb:
+    image: influxdb:2
+    hostname: influxdb
+    expose: [8086, 9999]
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - /etc/timezone:/etc/timezone:ro
+      - ${SERVER_CONFIGS}/basyx/influxdb/data:/var/lib/influxdb2
+      - ${SERVER_CONFIGS}/basyx/influxdb/config:/etc/influxdb2
+    environment:
+      - DOCKER_INFLUXDB_INIT_MODE=setup
+      - DOCKER_INFLUXDB_INIT_USERNAME=admin
+      - DOCKER_INFLUXDB_INIT_PASSWORD=influxpassword
+      - DOCKER_INFLUXDB_INIT_ORG=basyx
+      - DOCKER_INFLUXDB_INIT_BUCKET=basyx
+      - DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=${DOCKER_INFLUXDB_INIT_ADMIN_TOKEN}
+    restart: always
+
+  telegraf:
+    image: telegraf:1.29.1
+    hostname: basyx_host
+    volumes:
+      - ${SERVER_CONFIGS}/basyx/telegraf/telegraf.conf:/etc/telegraf/telegraf.conf
+    depends_on:
+      - influxdb
+    restart: always
+
+  aas-web-ui:
+    image: eclipsebasyx/aas-gui:SNAPSHOT
+    hostname: aas-ui
+    environment:
+      # Same-origin paths: Traefik routes them to the right service, and the browser's
+      # SSO session covers the API calls.
+      AAS_REGISTRY_PATH: "/shell-descriptors"
+      SUBMODEL_REGISTRY_PATH: "/submodel-descriptors"
+      AAS_REPO_PATH: "/shells"
+      SUBMODEL_REPO_PATH: "/submodels"
+      CD_REPO_PATH: "/concept-descriptions"
+      AAS_DISCOVERY_PATH: "/lookup/shells"
+      DASHBOARD_SERVICE_PATH: "/api/elements"
+      INFLUXDB_TOKEN: ${DOCKER_INFLUXDB_INIT_ADMIN_TOKEN}
+      PRIMARY_COLOR: "#0A1B27"
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - /etc/timezone:/etc/timezone:ro
+    depends_on:
+      aas-env:
+        condition: service_healthy
+    networks: *traefik-net
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: traefik_default
+      traefik.http.services.basyx-ui.loadbalancer.server.port: "3000"
+      traefik.http.routers.basyx-ui.rule: "Host(`basyx.${DOMAIN}`)"
+      traefik.http.routers.basyx-ui.entrypoints: https-internal
+      traefik.http.routers.basyx-ui.middlewares: auth-forward@file
+      # Must beat the catch-all "error-pages" router (priority 10) but stay below the API routers.
+      traefik.http.routers.basyx-ui.priority: "50"
+      traefik.http.routers.basyx-ui.service: basyx-ui
+    restart: always
+
+  dashboard-api:
+    image: aaronzi/basyx-dashboard-api:SNAPSHOT_02
+    hostname: dashboard-api
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - /etc/timezone:/etc/timezone:ro
+      - ${SERVER_CONFIGS}/basyx/basyx/aas-dashboard.yml:/application.yml
+    depends_on:
+      mongo:
+        condition: service_healthy
+    networks: *traefik-net
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: traefik_default
+      traefik.http.services.basyx-dashboard.loadbalancer.server.port: "8085"
+      traefik.http.routers.basyx-dashboard.rule: "Host(`basyx.${DOMAIN}`) && PathPrefix(`/api`)"
+      traefik.http.routers.basyx-dashboard.entrypoints: https-internal
+      traefik.http.routers.basyx-dashboard.middlewares: auth-forward@file
+      traefik.http.routers.basyx-dashboard.priority: "100"
+      traefik.http.routers.basyx-dashboard.service: basyx-dashboard
+    restart: always
+
+networks:
+  traefik_default:
+    external: true
+
+volumes:
+  mongo_configdb:
+    name: basyx_mongo_configdb
+  mongo_db:
+    name: basyx_mongo_db

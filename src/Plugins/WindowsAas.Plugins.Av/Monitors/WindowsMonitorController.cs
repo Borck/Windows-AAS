@@ -14,6 +14,7 @@ namespace WindowsAas.Plugins.Av.Monitors;
 public sealed class WindowsMonitorController : IMonitorController
 {
   private const uint AttachedToDesktop = 0x1; // DISPLAY_DEVICE_ATTACHED_TO_DESKTOP
+  private const uint PrimaryDevice = 0x4; // DISPLAY_DEVICE_PRIMARY_DEVICE
 
   public IReadOnlyList<MonitorInfo> List()
   {
@@ -29,6 +30,7 @@ public sealed class WindowsMonitorController : IMonitorController
         DeviceName = name,
         HardwareId = device.DeviceString.ToString(),
         Enabled = true,
+        Primary = ((uint)device.StateFlags & PrimaryDevice) != 0,
       };
 
       if (TryGetCurrentMode(name, out var mode))
@@ -39,6 +41,8 @@ public sealed class WindowsMonitorController : IMonitorController
           Height = (int)mode.dmPelsHeight,
           RefreshRate = (int)mode.dmDisplayFrequency,
           BitDepth = (int)mode.dmBitsPerPel,
+          PositionX = mode.Anonymous1.Anonymous2.dmPosition.x,
+          PositionY = mode.Anonymous1.Anonymous2.dmPosition.y,
         };
       }
 

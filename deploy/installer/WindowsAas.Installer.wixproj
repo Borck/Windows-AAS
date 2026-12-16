@@ -2,10 +2,18 @@
 
   <PropertyGroup>
     <OutputName>WindowsAAS</OutputName>
+    <!-- 64-bit package: installs into Program Files and ships the win-x64 publish. -->
+    <Platform>x64</Platform>
     <OutputType>Package</OutputType>
+    <!-- Opt out of the repo-wide central package management (Directory.Packages.props):
+         the WiX extension below pins its own version. -->
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
     <!-- Path to the published service output; set by build-msi.ps1. -->
     <PublishDir Condition="'$(PublishDir)' == ''">..\..\src\WindowsAas.Service\bin\Release\net10.0\win-x64\publish</PublishDir>
-    <DefineConstants>PublishDir=$(PublishDir)</DefineConstants>
+    <!-- ICE61 rejects AllowSameVersionUpgrades by design; the same-version upgrade is intended. -->
+    <SuppressIces>ICE61</SuppressIces>
+    <!-- Version comes from Directory.Build.props, overridable with /p:Version=x.y.z. -->
+    <DefineConstants>PublishDir=$(PublishDir);Version=$(Version)</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>

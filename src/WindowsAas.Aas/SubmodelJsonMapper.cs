@@ -9,8 +9,22 @@ namespace WindowsAas.Aas;
 /// </summary>
 public static class SubmodelJsonMapper
 {
-  /// <summary>Builds the AAS v3 JSON object for a whole submodel.</summary>
-  public static JsonObject ToJson(SubmodelDefinition submodel)
+  /// <summary>
+  /// idShort of the property the host adds to every submodel: when it was last
+  /// written (registered, or a value changed). Reserved: plugins must not define an
+  /// element with this idShort.
+  /// </summary>
+  public const string LastUpdateIdShort = "LastUpdate";
+
+  /// <summary>Formats a timestamp as an <c>xs:dateTime</c> value (UTC, ISO 8601).</summary>
+  public static string FormatTimestamp(DateTimeOffset timestamp) =>
+    timestamp.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture);
+
+  /// <summary>
+  /// Builds the AAS v3 JSON object for a whole submodel. When <paramref name="lastUpdate"/>
+  /// is given, a <see cref="LastUpdateIdShort"/> property is appended.
+  /// </summary>
+  public static JsonObject ToJson(SubmodelDefinition submodel, DateTimeOffset? lastUpdate = null)
   {
     ArgumentNullException.ThrowIfNull(submodel);
 
@@ -31,6 +45,18 @@ public static class SubmodelJsonMapper
     foreach (var element in submodel.Elements)
     {
       elements.Add(ToJson(element));
+    }
+
+    if (lastUpdate is { } timestamp &&
+        !submodel.Elements.Any(e => e.IdShort == LastUpdateIdShort))
+    {
+      elements.Add(new JsonObject
+      {
+        ["modelType"] = "Property",
+        ["idShort"] = LastUpdateIdShort,
+        ["valueType"] = "xs:dateTime",
+        ["value"] = FormatTimestamp(timestamp),
+      });
     }
 
     json["submodelElements"] = elements;

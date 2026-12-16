@@ -22,4 +22,12 @@ public sealed record MonitorInfo
   public int RefreshRate { get; init; }
 
   public int BitDepth { get; init; }
+
+  /// <summary>Top-left corner on the virtual desktop (the display layout), in pixels.</summary>
+  public int PositionX { get; init; }
+
+  public int PositionY { get; init; }
+
+  /// <summary>Whether this is the primary monitor (the one at 0,0).</summary>
+  public bool Primary { get; init; }
 }

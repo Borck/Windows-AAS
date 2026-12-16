@@ -1,5 +1,9 @@
 # Windows-AAS — Installation
 
+> To build a bundle from source (service **and** plugins) and install it with one
+> script, follow [PACKAGE-INSTALL.md](PACKAGE-INSTALL.md). The MSI alone installs
+> only the service; plugins are copied to `%ProgramData%\WindowsAAS\plugins`.
+
 ## Prerequisites
 
 - Windows 10/11 or Windows Server 2019+ (x64).

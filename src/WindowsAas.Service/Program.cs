@@ -49,7 +49,15 @@ builder.Host.UseSerilog((context, services, configuration) => configuration
 
 // Options bound from configuration. The MQTT password is stored DPAPI-protected
 // in the overrides file and decrypted here before anything consumes it.
-builder.Services.Configure<AasOptions>(builder.Configuration.GetSection(AasOptions.SectionName));
+builder.Services.AddOptions<AasOptions>()
+  .Bind(builder.Configuration.GetSection(AasOptions.SectionName))
+  .PostConfigure<ISecretProtector>((o, protector) =>
+  {
+    if (o.Password is { } password)
+    {
+      o.Password = ProtectedValue.Unprotect(protector, password);
+    }
+  });
 builder.Services.AddOptions<MqttOptions>()
   .Bind(builder.Configuration.GetSection(MqttOptions.SectionName))
   .PostConfigure<ISecretProtector>((o, protector) =>
@@ -72,7 +80,14 @@ RegisterSecretProtector(builder.Services);
 builder.Services.AddHttpClient<IAasEnvironmentClient, BaSyxAasEnvironmentClient>();
 
 // MQTT + topic conventions.
-builder.Services.AddSingleton<IMqttBus, MqttBus>();
+if (builder.Configuration.GetValue("Mqtt:Enabled", true))
+{
+  builder.Services.AddSingleton<IMqttBus, MqttBus>();
+}
+else
+{
+  builder.Services.AddSingleton<IMqttBus, DisabledMqttBus>();
+}
 builder.Services.AddSingleton(sp =>
 {
   var prefix = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<MqttOptions>>().Value.TopicPrefix;
@@ -82,6 +97,7 @@ builder.Services.AddSingleton(sp =>
 // Plugin host + the value reporter that bridges plugin output to MQTT/AAS.
 builder.Services.AddSingleton<PluginConfigStore>();
 builder.Services.AddSingleton<IPluginHost, PluginHost>();
+builder.Services.AddSingleton<ElementValueCache>();
 builder.Services.AddSingleton<IPluginValueReporter, ValueReporter>();
 
 // Backing store for the admin UI's Settings page (writes the overrides file).

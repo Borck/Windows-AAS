@@ -337,3 +337,6 @@ src/**/*.puml
 **/*.g.cs
 !**/obj/**/*.g.cs
 
+
+# Install bundle output (deploy/package/build-package.ps1)
+dist/
