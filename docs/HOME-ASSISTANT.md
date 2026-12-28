@@ -142,14 +142,17 @@ Besides the layout, a scene can run other Home Assistant actions and pick the au
 | Key | Meaning |
 | --- | --- |
 | `before` | list of HA actions (the usual action objects, as in a script) run first, for example switching on the monitor power plug or the TV, or sending `KEY_HDMI1` to it |
+| `onMissingDisplay` | list of HA actions, one per further attempt, run only while a required display is not detected 30 s after `before` (or after the previous attempt), for example restarting the video driver and then switching the monitor power plug off and on |
 | `audioOutput` | text; part of the name of the audio output to make the Windows default after the layout was applied (sent to the `SetDefaultOutput` element, see below) |
 | `after` | list of HA actions run last, for example switching the monitor power plug off |
 
 For every scene the generator writes one script, `script.windows_aas_szene_<name>` (mode
 `restart`; the buttons and the selector call it). It runs: `before`; waits (at most 1 min) until
-all non-optional displays of the scene are connected (the PC reports them in `Layout`, also
-switched-off ones); sends `ApplyLayout`; waits (at most 2 min) until `sensor.windows_aas_display_scene`
-shows the scene (Windows applies it 10–40 s later); sets the audio output; runs `after`. If a
+all non-optional displays of the scene are detected (the PC reports them in `Layout` with their
+resolutions), running the `onMissingDisplay` actions in between if one stays missing; sends
+`ApplyLayout`, and once more if the scene is not shown after 45 s; waits (at most 2 min) until
+`sensor.windows_aas_display_scene` shows the scene (Windows applies it 10–40 s later); sets the
+audio output; runs `after`. If a
 display does not show up or the layout is not taken over the script stops with a timeout and
 `after` does not run, so the monitor power is never switched off on a failed switch. The audio step
 may fail without stopping the script (`continue_on_error`).
@@ -245,7 +248,7 @@ Per display: `match` (part of the monitor name or hardware id, case-insensitive,
 `landscape-flipped`, `portrait-flipped`), `resolution` (`2560x1440`, as listed in `resolutions`, i.e. landscape; the PC turns it to fit the orientation), `refreshRate`, `x` / `y`
 and `optional` (skip it when it is not connected instead of failing). Displays are placed left
 to right in the order listed; per scene `align` (`top`, `center`, `bottom`) aligns displays of
-different heights. Each scene object, minus its `name`, `icon`, `before`, `after` and `audioOutput`, is what the
+different heights. Each scene object, minus its `name`, `icon`, `before`, `after`, `onMissingDisplay` and `audioOutput`, is what the
 scene script sends as `ApplyLayout`.
 
 In Home Assistant:
