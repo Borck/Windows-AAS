@@ -3,7 +3,7 @@
     {
       "name": "Gaming",
       "displays": [
-        { "match": "Samsung", "primary": true, "resolution": "3840x2160" }
+        { "match": "Samsung", "primary": true, "resolution": "3840x2160", "refreshRate": 60 }
       ],
       "before": [
         { "if": [ { "condition": "state", "entity_id": "media_player.samsung_6_office_ue43mu6179", "state": "off" } ],

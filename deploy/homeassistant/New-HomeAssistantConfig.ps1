@@ -465,7 +465,7 @@ function Get-PresentTemplate($scene) {
 {%- for d in need -%}
   {%- set h = namespace(f=false) -%}
   {%- for x in all -%}
-    {%- if (d.i and x.internal) or (not d.i and (d.m in (x.name | lower) or d.m in (x.hardwareId | lower))) -%}{%- set h.f = true -%}{%- endif -%}
+    {%- if ((d.i and x.internal) or (not d.i and (d.m in (x.name | lower) or d.m in (x.hardwareId | lower)))) and (x.resolutions | length) > 0 -%}{%- set h.f = true -%}{%- endif -%}
   {%- endfor -%}
   {%- if not h.f -%}{%- set ns.ok = false -%}{%- endif -%}
 {%- endfor -%}
