@@ -197,7 +197,7 @@ foreach ($def in $sceneDefs) {
   $apply.displays = $disp
   $json = ConvertTo-Json $apply -Depth 6 -Compress
   if ($json -match '\{\{|\{%|\{#') { throw "Scene '$($def.name)' contains a template marker." }
-  foreach ($key in 'before', 'after') {
+  foreach ($key in 'before', 'after', 'onMissingDisplay') {
     foreach ($act in @($def.$key | Where-Object { $null -ne $_ })) {
       if ($act -isnot [pscustomobject]) { throw "Scene '$($def.name)': every entry of '$key' must be a Home Assistant action object." }
     }
@@ -206,6 +206,7 @@ foreach ($def in $sceneDefs) {
   $scenes += [pscustomobject]@{
     Name = [string]$def.name; Def = $def; Json = $json; Icon = Get-SceneIcon $def
     Before = @($def.before | Where-Object { $null -ne $_ }); After = @($def.after | Where-Object { $null -ne $_ })
+    OnMissing = @($def.onMissingDisplay | Where-Object { $null -ne $_ })
     Audio = [string]$def.audioOutput
   }
 }
@@ -451,8 +452,9 @@ function Add-ActionItem($action, [int] $indent) {
   Add "$((' ' * $indent))- $json"
 }
 
-# Jinja: true when every required (non-optional) display of the scene is connected.
-function Get-PresentTemplate($scene) {
+# Jinja: true when every required (non-optional) display of the scene is connected (with
+# $result 'not ns.ok': true when one is missing).
+function Get-PresentTemplate($scene, [string] $result = 'ns.ok') {
   $need = @($scene.Def.displays | Where-Object { -not $_.optional } | ForEach-Object {
     $internal = [string]$_.match -ieq "@internal"
     "{'m': $(J ([string]$_.match).ToLowerInvariant()), 'i': $($internal.ToString().ToLowerInvariant())}"
@@ -465,11 +467,11 @@ function Get-PresentTemplate($scene) {
 {%- for d in need -%}
   {%- set h = namespace(f=false) -%}
   {%- for x in all -%}
-    {%- if (d.i and x.internal) or (not d.i and (d.m in (x.name | lower) or d.m in (x.hardwareId | lower))) -%}{%- set h.f = true -%}{%- endif -%}
+    {%- if ((d.i and x.internal) or (not d.i and (d.m in (x.name | lower) or d.m in (x.hardwareId | lower)))) and (x.resolutions | length) > 0 -%}{%- set h.f = true -%}{%- endif -%}
   {%- endfor -%}
   {%- if not h.f -%}{%- set ns.ok = false -%}{%- endif -%}
 {%- endfor -%}
-{{ ns.ok }}
+{{ $result }}
 "@
 }
 
@@ -483,6 +485,22 @@ function Add-SceneScript($scene, [int] $index) {
   Add "    mode: restart"
   Add "    sequence:"
   foreach ($act in $scene.Before) { Add-ActionItem $act 6 }
+  # A monitor is sometimes not detected after it was switched on: each entry of
+  # onMissingDisplay is one more attempt, run only while a required display is missing.
+  foreach ($fix in $scene.OnMissing) {
+    Add "      - alias: 'Warten, ob alle Bildschirme erkannt werden'"
+    Add "        wait_template: |-"
+    foreach ($line in ((Get-PresentTemplate $scene) -split "`r?`n")) { if ($line) { Add "          $line" } }
+    Add "        timeout: '00:00:30'"
+    Add "        continue_on_timeout: true"
+    Add "      - alias: 'Nachhelfen, wenn ein Bildschirm fehlt'"
+    Add "        if:"
+    Add "          - condition: template"
+    Add "            value_template: |-"
+    foreach ($line in ((Get-PresentTemplate $scene 'not ns.ok') -split "`r?`n")) { if ($line) { Add "              $line" } }
+    Add "        then:"
+    Add-ActionItem $fix 10
+  }
   Add "      - alias: 'Bildschirme der Szene sind angeschlossen'"
   Add "        wait_template: |-"
   foreach ($line in ((Get-PresentTemplate $scene) -split "`r?`n")) { if ($line) { Add "          $line" } }
@@ -495,6 +513,21 @@ function Add-SceneScript($scene, [int] $index) {
   Add "      - action: homeassistant.update_entity"
   Add "        target:"
   Add "          entity_id: sensor.windows_aas_display_state"
+  # Right after a monitor came back the PC may be busy and refuse the arrangement: send it
+  # once more if it was not taken over.
+  $taken = "is_state('sensor.windows_aas_display_scene', $(J $scene.Name))"
+  Add "      - alias: 'Kurz auf die Anordnung warten'"
+  Add "        wait_template: $(Q "{{ $taken }}")"
+  Add "        timeout: '00:00:45'"
+  Add "        continue_on_timeout: true"
+  Add "      - alias: 'Anordnung erneut senden, wenn sie nicht übernommen wurde'"
+  Add "        if:"
+  Add "          - condition: template"
+  Add "            value_template: $(Q "{{ not $taken }}")"
+  Add "        then:"
+  Add "          - action: rest_command.windows_aas_apply_layout"
+  Add "            data:"
+  Add "              layout: $(Q $scene.Json)"
   Add "      - alias: 'Warten, bis Windows die Anordnung übernommen hat'"
   Add "        wait_template: $(Q "{{ is_state('sensor.windows_aas_display_scene', $(J $scene.Name)) }}")"
   Add "        timeout: '00:02:00'"

@@ -398,7 +398,7 @@ script:
           {%- for d in need -%}
             {%- set h = namespace(f=false) -%}
             {%- for x in all -%}
-              {%- if (d.i and x.internal) or (not d.i and (d.m in (x.name | lower) or d.m in (x.hardwareId | lower))) -%}{%- set h.f = true -%}{%- endif -%}
+              {%- if ((d.i and x.internal) or (not d.i and (d.m in (x.name | lower) or d.m in (x.hardwareId | lower)))) and (x.resolutions | length) > 0 -%}{%- set h.f = true -%}{%- endif -%}
             {%- endfor -%}
             {%- if not h.f -%}{%- set ns.ok = false -%}{%- endif -%}
           {%- endfor -%}
@@ -408,10 +408,22 @@ script:
       - alias: 'Anordnung senden'
         action: rest_command.windows_aas_apply_layout
         data:
-          layout: '{"displays":[{"match":"Samsung","primary":true,"resolution":"3840x2160"}]}'
+          layout: '{"displays":[{"match":"Samsung","primary":true,"resolution":"3840x2160","refreshRate":60}]}'
       - action: homeassistant.update_entity
         target:
           entity_id: sensor.windows_aas_display_state
+      - alias: 'Kurz auf die Anordnung warten'
+        wait_template: '{{ is_state(''sensor.windows_aas_display_scene'', ''Gaming'') }}'
+        timeout: '00:00:45'
+        continue_on_timeout: true
+      - alias: 'Anordnung erneut senden, wenn sie nicht übernommen wurde'
+        if:
+          - condition: template
+            value_template: '{{ not is_state(''sensor.windows_aas_display_scene'', ''Gaming'') }}'
+        then:
+          - action: rest_command.windows_aas_apply_layout
+            data:
+              layout: '{"displays":[{"match":"Samsung","primary":true,"resolution":"3840x2160","refreshRate":60}]}'
       - alias: 'Warten, bis Windows die Anordnung übernommen hat'
         wait_template: '{{ is_state(''sensor.windows_aas_display_scene'', ''Gaming'') }}'
         timeout: '00:02:00'
@@ -430,6 +442,74 @@ script:
     sequence:
       - {"action":"switch.turn_on","target":{"entity_id":"switch.stromschalter_monitore"}}
       - {"delay":"00:00:15"}
+      - alias: 'Warten, ob alle Bildschirme erkannt werden'
+        wait_template: |-
+          {%- set raw = (state_attr('sensor.windows_aas_display_state', 'submodelElements') or []) | selectattr('idShort','eq','Layout') | map(attribute='value') | first | default('') -%}
+          {%- set all = (raw | from_json) if raw else [] -%}
+          {%- set need = [{'m': 'dell', 'i': false}, {'m': 'nec', 'i': false}, {'m': '@internal', 'i': true}] -%}
+          {%- set ns = namespace(ok=true) -%}
+          {%- for d in need -%}
+            {%- set h = namespace(f=false) -%}
+            {%- for x in all -%}
+              {%- if ((d.i and x.internal) or (not d.i and (d.m in (x.name | lower) or d.m in (x.hardwareId | lower)))) and (x.resolutions | length) > 0 -%}{%- set h.f = true -%}{%- endif -%}
+            {%- endfor -%}
+            {%- if not h.f -%}{%- set ns.ok = false -%}{%- endif -%}
+          {%- endfor -%}
+          {{ ns.ok }}
+        timeout: '00:00:30'
+        continue_on_timeout: true
+      - alias: 'Nachhelfen, wenn ein Bildschirm fehlt'
+        if:
+          - condition: template
+            value_template: |-
+              {%- set raw = (state_attr('sensor.windows_aas_display_state', 'submodelElements') or []) | selectattr('idShort','eq','Layout') | map(attribute='value') | first | default('') -%}
+              {%- set all = (raw | from_json) if raw else [] -%}
+              {%- set need = [{'m': 'dell', 'i': false}, {'m': 'nec', 'i': false}, {'m': '@internal', 'i': true}] -%}
+              {%- set ns = namespace(ok=true) -%}
+              {%- for d in need -%}
+                {%- set h = namespace(f=false) -%}
+                {%- for x in all -%}
+                  {%- if ((d.i and x.internal) or (not d.i and (d.m in (x.name | lower) or d.m in (x.hardwareId | lower)))) and (x.resolutions | length) > 0 -%}{%- set h.f = true -%}{%- endif -%}
+                {%- endfor -%}
+                {%- if not h.f -%}{%- set ns.ok = false -%}{%- endif -%}
+              {%- endfor -%}
+              {{ not ns.ok }}
+        then:
+          - {"action":"rest_command.windows_aas_restart_drivers","data":{"scope":"Video"},"continue_on_error":true}
+      - alias: 'Warten, ob alle Bildschirme erkannt werden'
+        wait_template: |-
+          {%- set raw = (state_attr('sensor.windows_aas_display_state', 'submodelElements') or []) | selectattr('idShort','eq','Layout') | map(attribute='value') | first | default('') -%}
+          {%- set all = (raw | from_json) if raw else [] -%}
+          {%- set need = [{'m': 'dell', 'i': false}, {'m': 'nec', 'i': false}, {'m': '@internal', 'i': true}] -%}
+          {%- set ns = namespace(ok=true) -%}
+          {%- for d in need -%}
+            {%- set h = namespace(f=false) -%}
+            {%- for x in all -%}
+              {%- if ((d.i and x.internal) or (not d.i and (d.m in (x.name | lower) or d.m in (x.hardwareId | lower)))) and (x.resolutions | length) > 0 -%}{%- set h.f = true -%}{%- endif -%}
+            {%- endfor -%}
+            {%- if not h.f -%}{%- set ns.ok = false -%}{%- endif -%}
+          {%- endfor -%}
+          {{ ns.ok }}
+        timeout: '00:00:30'
+        continue_on_timeout: true
+      - alias: 'Nachhelfen, wenn ein Bildschirm fehlt'
+        if:
+          - condition: template
+            value_template: |-
+              {%- set raw = (state_attr('sensor.windows_aas_display_state', 'submodelElements') or []) | selectattr('idShort','eq','Layout') | map(attribute='value') | first | default('') -%}
+              {%- set all = (raw | from_json) if raw else [] -%}
+              {%- set need = [{'m': 'dell', 'i': false}, {'m': 'nec', 'i': false}, {'m': '@internal', 'i': true}] -%}
+              {%- set ns = namespace(ok=true) -%}
+              {%- for d in need -%}
+                {%- set h = namespace(f=false) -%}
+                {%- for x in all -%}
+                  {%- if ((d.i and x.internal) or (not d.i and (d.m in (x.name | lower) or d.m in (x.hardwareId | lower)))) and (x.resolutions | length) > 0 -%}{%- set h.f = true -%}{%- endif -%}
+                {%- endfor -%}
+                {%- if not h.f -%}{%- set ns.ok = false -%}{%- endif -%}
+              {%- endfor -%}
+              {{ not ns.ok }}
+        then:
+          - {"sequence":[{"action":"switch.turn_off","target":{"entity_id":"switch.stromschalter_monitore"}},{"delay":"00:00:10"},{"action":"switch.turn_on","target":{"entity_id":"switch.stromschalter_monitore"}},{"delay":"00:00:15"}]}
       - alias: 'Bildschirme der Szene sind angeschlossen'
         wait_template: |-
           {%- set raw = (state_attr('sensor.windows_aas_display_state', 'submodelElements') or []) | selectattr('idShort','eq','Layout') | map(attribute='value') | first | default('') -%}
@@ -439,7 +519,7 @@ script:
           {%- for d in need -%}
             {%- set h = namespace(f=false) -%}
             {%- for x in all -%}
-              {%- if (d.i and x.internal) or (not d.i and (d.m in (x.name | lower) or d.m in (x.hardwareId | lower))) -%}{%- set h.f = true -%}{%- endif -%}
+              {%- if ((d.i and x.internal) or (not d.i and (d.m in (x.name | lower) or d.m in (x.hardwareId | lower)))) and (x.resolutions | length) > 0 -%}{%- set h.f = true -%}{%- endif -%}
             {%- endfor -%}
             {%- if not h.f -%}{%- set ns.ok = false -%}{%- endif -%}
           {%- endfor -%}
@@ -453,6 +533,18 @@ script:
       - action: homeassistant.update_entity
         target:
           entity_id: sensor.windows_aas_display_state
+      - alias: 'Kurz auf die Anordnung warten'
+        wait_template: '{{ is_state(''sensor.windows_aas_display_scene'', ''Work'') }}'
+        timeout: '00:00:45'
+        continue_on_timeout: true
+      - alias: 'Anordnung erneut senden, wenn sie nicht übernommen wurde'
+        if:
+          - condition: template
+            value_template: '{{ not is_state(''sensor.windows_aas_display_scene'', ''Work'') }}'
+        then:
+          - action: rest_command.windows_aas_apply_layout
+            data:
+              layout: '{"align":"center","displays":[{"match":"Dell","primary":true,"resolution":"3440x1440"},{"match":"Nec","orientation":"portrait","resolution":"1920x1200"},{"match":"@internal","resolution":"2560x1600"}]}'
       - alias: 'Warten, bis Windows die Anordnung übernommen hat'
         wait_template: '{{ is_state(''sensor.windows_aas_display_scene'', ''Work'') }}'
         timeout: '00:02:00'
